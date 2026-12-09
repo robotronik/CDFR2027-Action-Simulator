@@ -1,0 +1,72 @@
+#include <signal.h>
+#include <unistd.h>
+
+#include "Robot.hpp"
+#include "defs/constante.h"
+#include "sim/scenario.h"
+#include "utils/logger.hpp"
+#include "utils/utils.h"
+
+static volatile sig_atomic_t g_stopRequested = 0;
+
+static void sim_on_signal(int) {
+    g_stopRequested = 1;
+}
+
+static const char* sim_state_name(RobotState state) {
+    switch (state) {
+    case RobotState::Init: return "Init";
+    case RobotState::Calibration: return "Calibration";
+    case RobotState::WaitStart: return "WaitStart";
+    case RobotState::Run: return "Run";
+    case RobotState::Fin: return "Fin";
+    case RobotState::Manual: return "Manual";
+    case RobotState::Test: return "Test";
+    default: return "Unknown";
+    }
+}
+
+int main(void) {
+    signal(SIGINT, sim_on_signal);
+    signal(SIGTERM, sim_on_signal);
+
+    LOG_GREEN_INFO("CDFR2027 Action Simulator (headless)");
+
+    Robot robot;
+    robot.isTestMode = false;
+    robot.isLidarEnabled = false;
+    robot.isEmulatingI2C = true;
+
+    if (!robot.startup()) {
+        LOG_ERROR("SIM: startup failed");
+        return 1;
+    }
+
+    sim_scenario_init(&robot);
+
+    unsigned long tick = 0;
+    while (!g_stopRequested) {
+        const unsigned long loopStart = _millis();
+
+        sim_scenario_update(&robot);
+        if (robot.step())
+            break;
+
+        if (tick % 25 == 0) {
+            LOG_INFO("SIM tick=", tick,
+                     " state=", sim_state_name(robot.state()),
+                     " pos=(", robot.drive.position.x, ", ", robot.drive.position.y,
+                     ", ", robot.drive.position.a, ")",
+                     " vel=(", robot.drive.velocity.x, ", ", robot.drive.velocity.y,
+                     ", ", robot.drive.velocity.a, ")");
+        }
+
+        ++tick;
+        while (!g_stopRequested && _millis() < loopStart + LOOP_TIME_MS)
+            usleep(500);
+    }
+
+    LOG_INFO("SIM: stopping after ", tick, " ticks");
+    robot.shutdown();
+    return 0;
+}
