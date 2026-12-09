@@ -36,7 +36,7 @@ int main(void) {
     robot.isTestMode = false;
     robot.isLidarEnabled = false;
     robot.isMatEnabled = false;
-    robot.isCameraEnabled = false;
+    robot.isCameraEnabled = true; /* simulated: ground-truth localisation */
     robot.isEmulatingI2C = true;
 
     if (!robot.startup()) {

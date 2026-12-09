@@ -1,11 +1,14 @@
 /*
- * Simulated camera: no device, no image, no localisation. The frame transforms
- * are kept because the imported navigation and calibration code links to them.
+ * Simulated camera: no device and no image, but a perfect localisation. The
+ * "camera pose" is derived from the simulated drive's ground-truth pose, so
+ * the imported calibration and navigation code sees a robot that always knows
+ * where it is. The frame transforms are the real ones.
  */
 #include "vision/Cam.hpp"
 
 #include <math.h>
 
+#include "sim/sim_drive.h"
 #include "utils/logger.hpp"
 
 static double sim_deg_to_rad(double deg) {
@@ -63,8 +66,10 @@ void Cam::setPrior(const position_t& robotPose) {
 }
 
 bool Cam::getLocalisation(position_t& cameraPose) const {
-    (void)cameraPose;
-    return false;
+    position_t robotPose = {0.0, 0.0, 0.0};
+    sim_drive_pose(&robotPose.x, &robotPose.y, &robotPose.a);
+    cameraPose = robotToCamera(robotPose);
+    return true;
 }
 
 bool Cam::getPreview(std::vector<unsigned char>& jpeg) const {

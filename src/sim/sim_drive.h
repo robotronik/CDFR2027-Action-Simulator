@@ -8,6 +8,9 @@ extern "C" {
 
 void sim_drive_reset(void);
 
+/* Ground-truth pose of the simulated robot (mm and degrees). */
+void sim_drive_pose(double* x, double* y, double* a);
+
 #ifdef __cplusplus
 }
 #endif

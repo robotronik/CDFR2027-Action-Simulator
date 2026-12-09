@@ -16,8 +16,8 @@ First framework milestone:
 - [x] Builds and runs without hardware libraries or Docker.
 - [x] Simulated Arduino (sensors, servos, steppers, pumps, RGB).
 - [x] Simulated drive (target-following kinematics).
-- [x] Lidar, mat and camera disabled.
-- [x] Headless demo: start a match, skip calibration, drive waypoints.
+- [x] Lidar and mat disabled, camera reports ground-truth localisation.
+- [x] Headless match: start a match and run the robot's action strategy.
 - [ ] Table/field visualisation.
 - [ ] Lidar and mat simulation.
 
@@ -35,7 +35,7 @@ CDFR2027-Action-Simulator/src/sim                      ▼
         drive board    → sim_drive.cpp     (kinematics)
         Lidar          → sim_lidar.cpp     (disabled)
         Mat            → sim_mat.cpp       (disabled)
-        Cam            → sim_cam.cpp       (disabled)
+        Cam            → sim_cam.cpp       (ground-truth localisation)
         debug sounds   → sim_debug_sound.cpp (logged)
 ```
 
@@ -83,20 +83,22 @@ cmake -S . -B build -G Ninja -DCDFR_ROBOT_DIR=/path/to/CDFR2026-Programme-Robot
 cmake --build build
 ```
 
-## The headless demo
+## The headless match
 
-[`src/sim/scenario.cpp`](src/sim/scenario.cpp) drives the imported
-`Robot` state machine:
+[`src/sim/scenario.cpp`](src/sim/scenario.cpp) only feeds the match inputs to
+the imported `Robot` state machine; it never drives the robot itself:
 
 1. asks for the blue team colour,
 2. simulates a start-button press,
-3. enables manual mode to skip camera calibration (there is no camera),
-4. asks `Navigation`/`DriveControl` to drive four waypoints,
-5. stops the match and lets the robot reach the `Fin` state.
+3. releases the start latch once the robot waits for it,
+4. lets the robot's normal action strategy (`ExampleStrategy`) play until the
+   end of the match, then re-inserts the start latch so the program exits.
 
-The main loop runs every `LOOP_TIME_MS` (20 ms) and logs the robot state, pose
-and velocity. Run it and expect the four waypoints to be reported reached, then
-the program to exit cleanly.
+The simulated camera reports the simulated drive's ground-truth pose, so
+calibration and navigation run unmodified. The main loop runs every
+`LOOP_TIME_MS` (20 ms) and logs the robot state, pose and velocity. Run it and
+expect the strategy to alternate `TakeStone`, `BuildWall` and `ReturnHome`
+actions, then the match to end and the program to exit cleanly.
 
 ## Repository layout
 
@@ -110,9 +112,9 @@ src/sim/sim_arduino.cpp     simulated Arduino board
 src/sim/sim_drive.cpp       simulated drive kinematics
 src/sim/sim_lidar.cpp       disabled lidar
 src/sim/sim_mat.cpp         disabled mat client
-src/sim/sim_cam.cpp         disabled camera + frame transforms
+src/sim/sim_cam.cpp         simulated ground-truth camera
 src/sim/sim_debug_sound.cpp logged sound stubs
-src/sim/scenario.cpp        headless demo scenario
+src/sim/scenario.cpp        headless match driver
 ```
 
 ## Simulator API
@@ -128,13 +130,13 @@ bool pressed = sim_arduino_sensor(BUTTON_SENSOR_NUM);
 bool pumpOn  = sim_arduino_output(PUMP_1_NUM);     /* recorded actuator write */
 ```
 
-`sim_drive.h` exposes `sim_drive_reset()` for tools and tests. The simulated
-drive follows the target sent by `DriveControl` at 800 mm/s and 180 °/s.
+`sim_drive.h` exposes `sim_drive_reset()` and `sim_drive_pose()` for tools and
+tests. The simulated drive follows the target sent by `DriveControl` at
+800 mm/s and 180 °/s; `sim_drive_pose()` returns its ground-truth pose.
 
 ## Limitations / next steps
 
 - The field, lidar and mat are not simulated yet; the table stays at its
-  default state.
-- Calibration cannot use a camera, so the demo enters manual mode. A future
-  step can provide a simulated localisation source.
+  default state (full quarries, empty construction zones).
+- The camera is a perfect ground-truth sensor: no image, no ArUco detection.
 - No GUI and no REST API yet.

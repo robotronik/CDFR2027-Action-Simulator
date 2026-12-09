@@ -1,5 +1,6 @@
 /* Simulator camera: the API the imported logic uses, with no capture at all.
- * getLocalisation() always fails, so the robot relies on simulated odometry. */
+ * getLocalisation() reports the simulated drive's ground-truth pose, so the
+ * normal calibration and navigation flow runs unmodified. */
 #pragma once
 
 #include <vector>

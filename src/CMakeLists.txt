@@ -68,5 +68,5 @@ target_link_libraries(action_simulator PRIVATE robot_logic robot_sim_backend)
 
 if(BUILD_TESTING)
     add_test(NAME headless_demo COMMAND action_simulator)
-    set_tests_properties(headless_demo PROPERTIES TIMEOUT 30)
+    set_tests_properties(headless_demo PROPERTIES TIMEOUT 150)
 endif()

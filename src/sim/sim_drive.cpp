@@ -51,6 +51,15 @@ static double sim_normalize_angle(double angle) {
     return angle;
 }
 
+extern "C" void sim_drive_pose(double* x, double* y, double* a) {
+    if (x != nullptr)
+        *x = g_drive.position.x;
+    if (y != nullptr)
+        *y = g_drive.position.y;
+    if (a != nullptr)
+        *a = g_drive.position.a;
+}
+
 extern "C" void sim_drive_reset(void) {
     memset(&g_drive, 0, sizeof(g_drive));
     g_drive.linearScalar = 1.0f;
