@@ -35,6 +35,8 @@ int main(void) {
     Robot robot;
     robot.isTestMode = false;
     robot.isLidarEnabled = false;
+    robot.isMatEnabled = false;
+    robot.isCameraEnabled = false;
     robot.isEmulatingI2C = true;
 
     if (!robot.startup()) {

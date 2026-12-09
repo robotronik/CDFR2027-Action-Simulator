@@ -2,22 +2,10 @@
  * getData() always reports no scan. The robot keeps isLidarEnabled = false. */
 #pragma once
 
-#include <unistd.h>
-
 #include "defs/structs.hpp"
 #include "i2c/Arduino.hpp"
 
 #define SIZEDATALIDAR 15000
-
-/* The real Lidar header provides this helper; Robot.cpp uses it at shutdown. */
-static inline void delay(unsigned long ms) {
-    while (ms >= 1000) {
-        usleep(1000 * 1000);
-        ms -= 1000;
-    }
-    if (ms != 0)
-        usleep(ms * 1000);
-}
 
 class Lidar {
     public:
