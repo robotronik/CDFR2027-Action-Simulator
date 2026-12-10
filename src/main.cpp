@@ -1,8 +1,16 @@
 #include <signal.h>
+#include <string.h>
 #include <unistd.h>
+
+#include <exception>
+#include <memory>
+#include <thread>
 
 #include "Robot.hpp"
 #include "defs/constante.h"
+#ifdef SIM_HAS_API
+#include "restAPI/restAPI.hpp"
+#endif
 #include "sim/scenario.h"
 #include "utils/logger.hpp"
 #include "utils/utils.h"
@@ -26,7 +34,15 @@ static const char* sim_state_name(RobotState state) {
     }
 }
 
-int main(void) {
+int main(int argc, char** argv) {
+    bool enableApi = true;
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--no-api") == 0)
+            enableApi = false;
+        else
+            LOG_WARNING("SIM: ignoring unknown argument '", argv[i], "'");
+    }
+
     signal(SIGINT, sim_on_signal);
     signal(SIGTERM, sim_on_signal);
 
@@ -43,6 +59,26 @@ int main(void) {
         LOG_ERROR("SIM: startup failed");
         return 1;
     }
+
+#ifdef SIM_HAS_API
+    /* The REST API and its web UI run in their own thread, like on the real
+     * robot. The pages read the same Robot state as the main loop. */
+    std::unique_ptr<RestAPI> api;
+    std::thread apiThread;
+    if (enableApi) {
+        LOG_GREEN_INFO("SIM: web UI on http://localhost:", SIM_API_PORT, "/ (table: /display)");
+        api = std::make_unique<RestAPI>(robot);
+        apiThread = std::thread([&api] {
+            try {
+                api->start();
+            } catch (const std::exception& e) {
+                LOG_ERROR("SIM: REST API stopped: ", e.what());
+            }
+        });
+    }
+#else
+    (void)enableApi;
+#endif
 
     sim_scenario_init(&robot);
 
@@ -69,6 +105,15 @@ int main(void) {
     }
 
     LOG_INFO("SIM: stopping after ", tick, " ticks");
+
+#ifdef SIM_HAS_API
+    if (api) {
+        api->stop();
+        if (apiThread.joinable())
+            apiThread.join();
+    }
+#endif
+
     robot.shutdown();
     return 0;
 }

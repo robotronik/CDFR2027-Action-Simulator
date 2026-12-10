@@ -77,6 +77,11 @@ bool Cam::getPreview(std::vector<unsigned char>& jpeg) const {
     return false;
 }
 
+std::vector<GameElement> Cam::getGameElements(const position_t& cameraPose) const {
+    (void)cameraPose;
+    return {};
+}
+
 bool Cam::getRawPreview(std::vector<unsigned char>& jpeg) const {
     jpeg.clear();
     return false;

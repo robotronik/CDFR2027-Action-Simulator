@@ -14,6 +14,7 @@ target_include_directories(robot_import INTERFACE
     "${ROBOT_MODULES}/mat/include"
     "${ROBOT_MODULES}/utils/include"
     "${ROBOT_MODULES}/i2c/include"
+    "${ROBOT_MODULES}/restAPI/include"
 )
 # The camera is replaced by the simulator: keep SensorControl from probing it.
 target_compile_definitions(robot_import INTERFACE EMULATE_CAM)
@@ -37,9 +38,14 @@ add_library(robot_logic STATIC
     "${ROBOT_MODULES}/core/src/Strategy/ExampleStrategy.cpp"
     "${ROBOT_MODULES}/core/src/navigation/driveControl.cpp"
     "${ROBOT_MODULES}/core/src/navigation/navigation.cpp"
+    "${ROBOT_MODULES}/core/src/pathfind/Pathfind.cpp"
+    "${ROBOT_MODULES}/core/src/pathfind/PathfindScene.cpp"
+    "${ROBOT_MODULES}/core/src/pathfind/PathfindTakePose.cpp"
 
-    "${ROBOT_MODULES}/pathfind/src/pathfind.cpp"
-    "${ROBOT_MODULES}/pathfind/src/astar.cpp"
+    "${ROBOT_MODULES}/pathfind/src/geom.cpp"
+    "${ROBOT_MODULES}/pathfind/src/convexPathfind.cpp"
+    "${ROBOT_MODULES}/pathfind/src/footprint.cpp"
+    "${ROBOT_MODULES}/pathfind/src/headingDp.cpp"
 
     "${ROBOT_MODULES}/defs/src/structs.cpp"
     "${ROBOT_MODULES}/lidar/src/lidarAnalize.cpp"
@@ -47,6 +53,14 @@ add_library(robot_logic STATIC
     "${ROBOT_MODULES}/utils/src/logger.cpp"
 )
 target_link_libraries(robot_logic PUBLIC robot_import Threads::Threads)
+
+# The imported DriveControl::update() skips polling the drive on non-ARM builds
+# (it assumes an emulated I2C that returns zeros). The simulator provides a real
+# simulated drive, so compile just that file as if on the robot to make it poll
+# get_motion() and advance. Safe: LOG_PATH is only used in logger.cpp.
+set_source_files_properties(
+    "${ROBOT_MODULES}/core/src/navigation/driveControl.cpp"
+    PROPERTIES COMPILE_DEFINITIONS __CROSS_COMPILE_ARM__)
 
 # Simulator backends: plain C-style translation units implementing the robot's
 # hardware-facing C++ interfaces (Arduino, drive_interface, Lidar, Mat, Cam).
@@ -60,13 +74,85 @@ add_library(robot_sim_backend STATIC
 )
 target_link_libraries(robot_sim_backend PUBLIC robot_import Threads::Threads)
 
+# Live visualisation: reuse the robot program's Crow REST API and its HTML
+# pages. The imported restAPI.cpp is copied at configure time and only lightly
+# rewritten for the simulator: a non-privileged port and absolute paths to the
+# HTML assets (which are served straight from the robot checkout).
+option(SIM_API "Build the simulator REST API and web UI" ON)
+
+if(SIM_API)
+    set(SIM_API_PORT 8080 CACHE STRING "HTTP port for the simulator REST API")
+    get_filename_component(SIM_HTML_ROOT "${CDFR_ROBOT_DIR}/html" ABSOLUTE)
+    if(NOT EXISTS "${SIM_HTML_ROOT}/display.html")
+        message(WARNING "SIM_HTML_ROOT does not contain the robot HTML pages: ${SIM_HTML_ROOT}")
+    endif()
+
+    # Crow and Asio are header-only: wire them up as INTERFACE targets to skip
+    # Crow's own CMakeLists (and its optional Python probe).
+    include(FetchContent)
+    FetchContent_Declare(
+        asio
+        GIT_REPOSITORY https://github.com/chriskohlhoff/asio.git
+        GIT_TAG asio-1-30-2
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR unused
+    )
+    FetchContent_Declare(
+        Crow
+        GIT_REPOSITORY https://github.com/CrowCpp/Crow.git
+        GIT_TAG v1.2.0
+        GIT_SHALLOW TRUE
+        GIT_SUBMODULES ""
+        SOURCE_SUBDIR unused
+    )
+    FetchContent_MakeAvailable(asio Crow)
+
+    add_library(sim_asio INTERFACE)
+    target_include_directories(sim_asio INTERFACE "${asio_SOURCE_DIR}/asio/include")
+
+    add_library(sim_crow INTERFACE)
+    target_include_directories(sim_crow INTERFACE "${crow_SOURCE_DIR}/include")
+    target_link_libraries(sim_crow INTERFACE sim_asio)
+
+    set(RESTAPI_SOURCE "${ROBOT_MODULES}/restAPI/src/restAPI.cpp")
+    file(READ "${RESTAPI_SOURCE}" sim_restapi_source)
+    if(NOT sim_restapi_source MATCHES "#define[ \t]+API_PORT[ \t]+80")
+        message(FATAL_ERROR
+            "restAPI.cpp no longer defines API_PORT 80; update the simulator patch")
+    endif()
+    set(sim_restapi_content "${sim_restapi_source}")
+    string(REPLACE "#define API_PORT 80" "#define API_PORT ${SIM_API_PORT}"
+        sim_restapi_content "${sim_restapi_content}")
+    string(REPLACE "\"html/" "\"${SIM_HTML_ROOT}/"
+        sim_restapi_content "${sim_restapi_content}")
+    set(SIM_RESTAPI_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/sim_restAPI.cpp")
+    set(sim_restapi_previous "")
+    if(EXISTS "${SIM_RESTAPI_GENERATED}")
+        file(READ "${SIM_RESTAPI_GENERATED}" sim_restapi_previous)
+    endif()
+    if(NOT sim_restapi_previous STREQUAL sim_restapi_content)
+        file(WRITE "${SIM_RESTAPI_GENERATED}" "${sim_restapi_content}")
+    endif()
+
+    add_library(robot_sim_api STATIC "${SIM_RESTAPI_GENERATED}")
+    target_link_libraries(robot_sim_api PUBLIC
+        robot_logic robot_sim_backend sim_crow Threads::Threads)
+endif()
+
 add_executable(action_simulator
     main.cpp
     sim/scenario.cpp
 )
 target_link_libraries(action_simulator PRIVATE robot_logic robot_sim_backend)
+if(SIM_API)
+    target_link_libraries(action_simulator PRIVATE robot_sim_api)
+    target_compile_definitions(action_simulator PRIVATE
+        SIM_HAS_API=1
+        SIM_API_PORT=${SIM_API_PORT})
+endif()
 
 if(BUILD_TESTING)
-    add_test(NAME headless_demo COMMAND action_simulator)
+    # The smoke test does not need to bind the API port.
+    add_test(NAME headless_demo COMMAND action_simulator --no-api)
     set_tests_properties(headless_demo PROPERTIES TIMEOUT 150)
 endif()

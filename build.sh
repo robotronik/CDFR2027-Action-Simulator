@@ -2,7 +2,7 @@
 # Build and run the CDFR2027 action simulator.
 #
 #   ./build.sh build   # configure + compile
-#   ./build.sh run     # build, then run the headless demo
+#   ./build.sh run     # build, then run the headless match + web UI
 #   ./build.sh test    # build, then run the smoke test
 #   ./build.sh clean   # remove the build directory
 #

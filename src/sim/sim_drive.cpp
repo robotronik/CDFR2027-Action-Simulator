@@ -17,7 +17,7 @@
 #include "utils/logger.hpp"
 
 #define SIM_LINEAR_SPEED_MM_S 800.0
-#define SIM_ANGULAR_SPEED_DEG_S 180.0
+#define SIM_ANGULAR_SPEED_DEG_S 600.0
 #define SIM_MAX_DT_S 0.10
 
 typedef struct {

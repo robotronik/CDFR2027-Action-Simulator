@@ -7,6 +7,9 @@
 
 #include "drive_interface.h"
 
+/* OpenCV's `uchar` alias, used by the imported REST API. */
+typedef unsigned char uchar;
+
 constexpr double OFFSET_CAM_X = 129.0;
 constexpr double OFFSET_CAM_Y = 4.5;
 constexpr double OFFSET_CAM_A = 0.0;
@@ -37,6 +40,9 @@ class Cam {
         bool getLocalisation(position_t& cameraPose) const;
         bool getPreview(std::vector<unsigned char>& jpeg) const;
         bool getRawPreview(std::vector<unsigned char>& jpeg) const;
+
+        /* No ArUco detection: the simulated camera sees no game element. */
+        std::vector<GameElement> getGameElements(const position_t& cameraPose) const;
 
         void setExposureValue(float) {}
         void setContrast(float) {}
