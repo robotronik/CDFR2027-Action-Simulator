@@ -115,12 +115,9 @@ bool Arduino::readSensor(int SensorID, bool& value) {
     return true;
 }
 
-bool Arduino::writeSensor(int SensorID, bool state) {
-    if (!valid_index(SensorID, SIM_OUTPUT_COUNT)) {
-        return false;
-    }
-    g_arduino.outputs[SensorID] = state;
-    return true;
+void Arduino::writeSensor(int SensorID, bool state) {
+    if (valid_index(SensorID, SIM_OUTPUT_COUNT))
+        g_arduino.outputs[SensorID] = state;
 }
 
 void Arduino::enableStepper(int StepperID) {
