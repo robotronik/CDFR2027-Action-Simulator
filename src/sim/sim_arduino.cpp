@@ -59,7 +59,8 @@ extern "C" bool sim_arduino_output(int id) {
     return g_arduino.outputs[id];
 }
 
-bool Arduino::init() {
+bool Arduino::init(bool emulate) {
+    (void)emulate;
     sim_arduino_reset();
     g_arduino.initialized = true;
     /* The simulated link is always up. */

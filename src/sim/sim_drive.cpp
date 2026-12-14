@@ -68,7 +68,8 @@ extern "C" void sim_drive_reset(void) {
     g_drive.lastUpdateMs = sim_now_ms();
 }
 
-bool drive_interface_init() {
+bool drive_interface_init(bool emulate) {
+    (void)emulate;
     sim_drive_reset();
     LOG_INFO("SIM drive initialized");
     return true;
