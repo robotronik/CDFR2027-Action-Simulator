@@ -4,6 +4,8 @@
 
 #include <stdbool.h>
 
+#define SIM_SENSOR_COUNT 16
+
 #ifdef __cplusplus
 extern "C" {
 #endif

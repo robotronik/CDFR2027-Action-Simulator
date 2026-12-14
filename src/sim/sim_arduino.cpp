@@ -16,7 +16,6 @@
 
 #define SIM_SERVO_COUNT 32
 #define SIM_STEPPER_COUNT 8
-#define SIM_SENSOR_COUNT 16
 #define SIM_OUTPUT_COUNT 32
 
 typedef struct {

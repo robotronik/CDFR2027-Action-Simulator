@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>God mode</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#15171c;color:#ddd}
+header{padding:.6rem 1rem;display:flex;gap:1rem;align-items:baseline;border-bottom:1px solid #333}
+header h1{font-size:1.1rem;margin:0}
+#status{font-family:monospace;font-size:.78rem;color:#8c8}
+#wrap{display:flex;gap:1rem;padding:1rem;align-items:flex-start}
+#mapwrap{flex:1;min-width:0}
+#map{width:100%;height:auto;border:2px solid #fff;background:#f1f1f1;touch-action:none;cursor:crosshair;display:block}
+aside{width:300px;flex:none;display:flex;flex-direction:column;gap:.8rem}
+section{border:1px solid #333;border-radius:6px;padding:.6rem}
+h2{font-size:.85rem;margin:0 0 .4rem;color:#9cf}
+label{font-size:.78rem;margin-right:.5rem;white-space:nowrap}
+input,select,button{background:#222;color:#eee;border:1px solid #444;border-radius:4px;padding:.2rem .35rem;font:inherit;font-size:.8rem}
+input[type=number]{width:4.2rem}
+button{cursor:pointer}
+button:hover{background:#2d3540}
+button.on{background:#2a6f3a;border-color:#3a9}
+.row{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.hint{font-size:.72rem;color:#888;margin-top:.35rem}
+</style>
+</head>
+<body>
+<header><h1>God mode</h1><span id="status">loading...</span></header>
+<div id="wrap">
+  <div id="mapwrap"><canvas id="map" width="3300" height="2300"></canvas></div>
+  <aside>
+    <section><h2>Opponent</h2><div class="row"><button onclick="placeOpponent()">Place on table</button></div><div class="hint">Drag the red circle on the map.</div></section>
+    <section><h2>Arduino sensors</h2><div id="sensors" class="row"></div></section>
+    <section><h2>Quarries</h2><div class="row"><select id="qid"></select><label>stones <input id="qcount" type="number"></label><button onclick="setQuarry()">Set</button></div></section>
+    <section><h2>Loose stones</h2><div class="row"><select id="lid"></select><label>stones <input id="lcount" type="number"></label><button onclick="setLoose()">Set</button></div><div class="hint">Drag stones and the opponent on the map.</div></section>
+    <section><h2>Construction zones</h2><div class="row"><select id="zkind"><option value="wall">wall</option><option value="tower">tower</option></select><select id="zid"></select><label>stones <input id="zcount" type="number"></label><button onclick="setZone()">Set</button></div></section>
+  </aside>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const canvas=$("map"), ctx=canvas.getContext("2d");
+const centerX=canvas.width/2, centerY=canvas.height/2;
+const topLeftX=centerX-1500, topLeftY=centerY-1000;
+const bg=new Image(); bg.src="/assets/background.svg";
+const post=(url,body)=>fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+const names={1:"1 btn",2:"2 latch",4:"4 LS top",5:"5 LS bot"};
+let global=null, state=null, dragItem=null, move=null, init=false, sensorBtns=[];
+
+for(let i=0;i<10;i++){$("qid").add(new Option(i,i));$("zid").add(new Option(i,i));}
+for(let i=0;i<4;i++)$("lid").add(new Option(i,i));
+for(let i=0;i<16;i++){const b=document.createElement("button");b.textContent=names[i]||i;b.onclick=()=>post("/god/sensor",{id:i,value:!state.sensors[i]});$("sensors").append(b);sensorBtns.push(b);}
+
+function placeOpponent(){post("/god/opponent",{x:0,y:0})}
+function setQuarry(){post("/god/quarry",{id:+$("qid").value,count:+$("qcount").value})}
+function setLoose(){post("/god/loose",{id:+$("lid").value,count:+$("lcount").value})}
+function setZone(){post("/god/"+$("zkind").value,{id:+$("zid").value,count:+$("zcount").value})}
+function loadQuarry(){$("qcount").value=state.quarry[$("qid").value]}
+function loadLoose(){$("lcount").value=state.loose[$("lid").value].nb}
+function loadZone(){$("zcount").value=state[$("zkind").value][$("zid").value]}
+for(const [id,fn] of [["qid",loadQuarry],["lid",loadLoose],["zid",loadZone],["zkind",loadZone]])$(id).onchange=fn;
+
+function toTable(e){
+  const r=canvas.getBoundingClientRect();
+  return {
+    x:(e.clientY-r.top)*canvas.height/r.height-centerY,
+    y:(e.clientX-r.left)*canvas.width/r.width-centerX
+  };
+}
+function hit(t){
+  if(!global) return null;
+  const o=global.table.opponentPos;
+  if(Math.hypot(t.x-o.x,t.y-o.y)<220) return {kind:"opponent",id:0};
+  const ls=global.table.looseStones||[];
+  for(let i=0;i<ls.length;i++){
+    const s=ls[i];
+    if(s.nb>0&&Math.hypot(t.x-s.x,t.y-s.y)<90) return {kind:"loose",id:i};
+  }
+  return null;
+}
+function endDrag(send){
+  if(!dragItem) return;
+  const d=dragItem;
+  dragItem=null;
+  canvas.style.cursor="crosshair";
+  if(send){
+    const body=d.kind==="opponent"?{x:move.x,y:move.y}:{id:d.id,x:move.x,y:move.y};
+    post(d.kind==="opponent"?"/god/opponent":"/god/loose",body);
+  }else move=null;
+  draw(global);
+}
+canvas.addEventListener("pointerdown",e=>{
+  if(!global) return;
+  const h=hit(toTable(e));
+  if(!h) return;
+  const src=h.kind==="opponent"?global.table.opponentPos:global.table.looseStones[h.id];
+  dragItem=h;
+  move={kind:h.kind,id:h.id,x:src.x,y:src.y};
+  canvas.setPointerCapture(e.pointerId);
+  canvas.style.cursor="grabbing";
+  draw(global);
+});
+canvas.addEventListener("pointermove",e=>{
+  if(!dragItem) return;
+  const t=toTable(e);
+  move.x=t.x; move.y=t.y;
+  draw(global);
+});
+canvas.addEventListener("pointerup",()=>endDrag(true));
+canvas.addEventListener("pointercancel",()=>endDrag(false));
+
+function draw(d){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="silver";
+  ctx.fillRect(topLeftX-22,topLeftY-22,3000+44,2000+44);
+  ctx.drawImage(bg,topLeftX,topLeftY,3000,2000);
+  if(d.pathfinding) drawPathfinding(d.pathfinding);
+  if(d.table&&d.table.quarry) drawQuarries(d.table.quarry);
+  drawLoose(d.table);
+  drawOpponent(d.table);
+
+  ctx.lineWidth=4;
+  ctx.strokeStyle="white";
+  const pf=d.pathfinding||{};
+  const hull=pf["robot"]||null;
+  const stones=pf["stones"]||[];
+  const grippers=pf["grippers"]||[];
+  drawHeadingMargin(ctx,d.pos.y,d.pos.x,d.target_pos.a,hull);
+  drawRobot(ctx,d.pos.y,d.pos.x,d.pos.a,hull,stones,grippers);
+  drawArrow(ctx,d.target_pos.y,d.target_pos.x,d.target_pos.a);
+
+  ctx.fillStyle="gold";
+  ctx.beginPath(); ctx.arc(centerX-1594,centerY-950,20,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(centerX-1594,centerY+950,20,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(centerX+1594,centerY,20,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle="blue";
+  ctx.beginPath(); ctx.arc(centerX+1594,centerY-950,20,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(centerX+1594,centerY+950,20,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(centerX-1594,centerY,20,0,Math.PI*2); ctx.fill();
+
+  ctx.strokeStyle="green";
+  (d.lidar||[]).forEach(p=>drawPoint(ctx,p.y,p.x));
+  ctx.lineWidth=6;
+  ctx.strokeStyle="blue";
+  ctx.beginPath();
+  (d.navigation||[]).forEach(p=>ctx.lineTo(p.y+centerX,p.x+centerY));
+  ctx.stroke();
+  ctx.fillStyle="red";
+  ctx.beginPath(); ctx.arc(centerX,centerY,10,0,Math.PI*2); ctx.fill();
+}
+
+function drawOpponent(table){
+  const o=table.opponentPos;
+  const p=(move&&move.kind==="opponent")?move:o;
+  const px=p.y+centerX, py=p.x+centerY;
+  const a=o.a*Math.PI/180;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(px,py,200,0,Math.PI*2);
+  ctx.fillStyle="rgba(220,60,60,0.22)"; ctx.fill();
+  ctx.lineWidth=5; ctx.strokeStyle="rgba(220,60,60,0.95)"; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(px,py); ctx.lineTo(px+200*Math.sin(a),py+200*Math.cos(a)); ctx.stroke();
+  ctx.restore();
+}
+
+function drawLoose(table){
+  const ls=table.looseStones||[];
+  for(let i=0;i<ls.length;i++){
+    const s=ls[i];
+    if(s.nb<=0) continue;
+    const p=(move&&move.kind==="loose"&&move.id===i)?move:s;
+    const px=p.y+centerX, py=p.x+centerY, r=55;
+    ctx.save();
+    ctx.translate(px,py); ctx.rotate(s.a*Math.PI/180);
+    ctx.fillStyle="rgba(210,170,90,0.85)"; ctx.strokeStyle="#a67c2e"; ctx.lineWidth=4;
+    ctx.fillRect(-r,-r,2*r,2*r); ctx.strokeRect(-r,-r,2*r,2*r);
+    ctx.restore();
+  }
+}
+
+function drawRobot(ctx,x,y,angleDeg,hull,stones,grippers){
+  const a=angleDeg*Math.PI/180;
+  const cos=Math.cos(a), sin=Math.sin(a);
+  const fallback=[{x:115.47,y:200},{x:115.47,y:-200},{x:-230.94,y:0}];
+  const local=(hull&&hull.length>=3)?hull:fallback;
+  const toScreen=(lx,ly)=>[x+centerX+lx*sin+ly*cos,y+centerY+lx*cos-ly*sin];
+  ctx.beginPath();
+  local.forEach((point,i)=>{
+    const [px,py]=toScreen(point.x,point.y);
+    if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+  });
+  ctx.closePath(); ctx.stroke();
+  if(stones&&stones.length){
+    ctx.save();
+    ctx.fillStyle="rgba(210,170,90,0.65)";
+    ctx.strokeStyle="rgba(230,200,120,0.95)";
+    ctx.lineWidth=2;
+    stones.forEach(stone=>{
+      ctx.beginPath();
+      stone.forEach((pt,i)=>{
+        const [sx,sy]=toScreen(pt.x,pt.y);
+        if(i===0) ctx.moveTo(sx,sy); else ctx.lineTo(sx,sy);
+      });
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    });
+    ctx.restore();
+  }
+  if(grippers&&grippers.length){
+    ctx.save();
+    ctx.lineWidth=3;
+    grippers.forEach(g=>{
+      const gr=(g["a"]||0)*Math.PI/180;
+      const nx=Math.cos(gr), ny=Math.sin(gr);
+      const [ax,ay]=toScreen(g.x,g.y);
+      const [bx,by]=toScreen(g.x+nx*22,g.y+ny*22);
+      ctx.strokeStyle=g["active"]?"rgba(80,230,120,0.95)":"rgba(160,160,160,0.6)";
+      ctx.beginPath(); ctx.moveTo(ax,ay); ctx.lineTo(bx,by); ctx.stroke();
+    });
+    ctx.restore();
+  }
+  let frontX=local[0].x;
+  for(const point of local) if(point.x>frontX) frontX=point.x;
+  const [cx,cy]=toScreen(0,0);
+  const [fx,fy]=toScreen(frontX,0);
+  ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(fx,fy); ctx.stroke();
+  const barb=22;
+  const [b1x,b1y]=toScreen(frontX-barb,barb*0.6);
+  const [b2x,b2y]=toScreen(frontX-barb,-barb*0.6);
+  ctx.beginPath(); ctx.moveTo(b1x,b1y); ctx.lineTo(fx,fy); ctx.lineTo(b2x,b2y); ctx.stroke();
+}
+
+function drawHeadingMargin(ctx,x,y,angleDeg,hull){
+  const local=(hull&&hull.length>=3)?hull:null;
+  if(!local) return;
+  const margin=5;
+  const a=angleDeg*Math.PI/180;
+  const cos=Math.cos(a), sin=Math.sin(a);
+  ctx.save();
+  ctx.setLineDash([5,5]);
+  ctx.lineWidth=1.5;
+  ctx.strokeStyle="rgba(120,220,255,0.45)";
+  ctx.beginPath();
+  local.forEach((point,i)=>{
+    const len=Math.hypot(point.x,point.y)||1;
+    const px0=point.x+(point.x/len)*margin;
+    const py0=point.y+(point.y/len)*margin;
+    const px=x+centerX+px0*sin+py0*cos;
+    const py=y+centerY+px0*cos-py0*sin;
+    if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+  });
+  ctx.closePath(); ctx.stroke();
+  ctx.restore();
+}
+
+function drawArrow(ctx,x,y,angleDeg){
+  const angleRad=angleDeg*Math.PI/180;
+  const segSize=50;
+  const points=[
+    {x:-segSize,y:0},{x:segSize,y:0},{x:0,y:0},{x:0,y:segSize},
+    {x:0,y:-3*segSize},{x:-segSize,y:-3*segSize},{x:0,y:-4*segSize},
+    {x:segSize,y:-3*segSize},{x:0,y:-3*segSize}
+  ];
+  const rotatedPoints=points.map(point=>({
+    x:x+centerX+point.x*Math.cos(angleRad)-point.y*Math.sin(angleRad),
+    y:y+centerY-point.x*Math.sin(angleRad)-point.y*Math.cos(angleRad)
+  }));
+  ctx.lineWidth=4;
+  ctx.strokeStyle="red";
+  ctx.beginPath();
+  for(let i=0;i<rotatedPoints.length;i++) ctx.lineTo(rotatedPoints[i].x,rotatedPoints[i].y);
+  ctx.stroke();
+}
+
+function drawQuarries(quarries){
+  ctx.textAlign="center"; ctx.textBaseline="middle";
+  quarries.forEach(q=>{
+    const px=q["y"]+centerX, py=q["x"]+centerY;
+    const taken=!!q["taken"];
+    ctx.beginPath(); ctx.arc(px,py,26,0,Math.PI*2);
+    ctx.lineWidth=taken?2:4;
+    ctx.strokeStyle=taken?"rgba(140,140,140,0.55)":"rgba(80,230,120,0.95)";
+    if(!taken){ctx.fillStyle="rgba(80,230,120,0.18)";ctx.fill();}
+    ctx.stroke();
+    if(!taken){ctx.fillStyle="#0a5c33"; ctx.font="bold 24px sans-serif"; ctx.fillText(q["nb"],px,py);}
+  });
+}
+
+function drawPoint(ctx,x,y){
+  ctx.beginPath(); ctx.roundRect(centerX+x,centerY+y,2,2,1); ctx.stroke();
+}
+
+function drawPathfinding(pathfinding){
+  const obstacles=pathfinding["obstacles"]||[];
+  const kindColors={
+    stone:"red", opponent:"red", corner:"rgba(140,140,140,0.7)",
+    wall:"rgba(210,150,40,0.95)", gate:"rgba(30,180,200,0.95)", tower:"rgba(170,100,210,0.95)"
+  };
+  ctx.lineWidth=6;
+  obstacles.forEach(ob=>{
+    ctx.strokeStyle=kindColors[ob["kind"]]||"red";
+    ctx.beginPath();
+    ob["corners"].forEach((c,i)=>{
+      const px=c["y"]+centerX, py=c["x"]+centerY;
+      if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    });
+    ctx.closePath(); ctx.stroke();
+  });
+  const path=pathfinding["path"]||[];
+  const hull=pathfinding["robot"];
+  const stones=pathfinding["stones"]||[];
+  if(hull&&hull.length>=3&&path.length>=1){
+    ctx.save();
+    ctx.lineWidth=3.5;
+    ctx.strokeStyle=pathfinding["found"]?"rgba(30,100,255,0.5)":"rgba(150,150,150,0.5)";
+    path.forEach(p=>{
+      const a=(typeof p["a"]==="number")?p["a"]:0;
+      drawRobot(ctx,p["y"],p["x"],a,hull,stones);
+    });
+    ctx.restore();
+  }
+  if(path.length<2) return;
+  ctx.strokeStyle=pathfinding["found"]?"rgba(30,100,255,0.9)":"rgba(150,150,150,0.9)";
+  ctx.lineWidth=8;
+  ctx.beginPath();
+  path.forEach((p,i)=>{
+    const px=p["y"]+centerX, py=p["x"]+centerY;
+    if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+  });
+  ctx.stroke();
+  ctx.fillStyle=pathfinding["found"]?"rgba(30,100,255,0.9)":"rgba(150,150,150,0.9)";
+  path.forEach(p=>{
+    ctx.beginPath(); ctx.arc(p["y"]+centerX,p["x"]+centerY,5,0,Math.PI*2); ctx.fill();
+  });
+}
+
+async function refresh(){
+  try{
+    const [g,s]=await Promise.all([
+      fetch("/god/global").then(r=>r.json()),
+      fetch("/god/state").then(r=>r.json())
+    ]);
+    global=g; state=s;
+    if(move&&!dragItem){
+      const cur=move.kind==="opponent"?g.table.opponentPos:g.table.looseStones[move.id];
+      if(!cur||Math.hypot(cur.x-move.x,cur.y-move.y)<0.6) move=null;
+    }
+    draw(g);
+    sensorBtns.forEach((b,i)=>b.className=s.sensors[i]?"on":"");
+    $("status").textContent=`state ${g.status}  pose ${g.pos.x.toFixed(0)},${g.pos.y.toFixed(0)},${g.pos.a.toFixed(0)}  opponent ${g.table.opponentPos.x.toFixed(0)},${g.table.opponentPos.y.toFixed(0)}`;
+    if(!init){init=true;loadQuarry();loadLoose();loadZone();}
+  }catch(e){}
+  setTimeout(refresh,100);
+}
+refresh();
+</script>
+</body>
+</html>

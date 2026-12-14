@@ -11,7 +11,11 @@
 #ifdef SIM_HAS_API
 #include "restAPI/restAPI.hpp"
 #endif
+#ifdef SIM_HAS_GOD
+#include "sim/sim_god_api.h"
+#endif
 #include "sim/scenario.h"
+#include "sim/sim_god.h"
 #include "utils/logger.hpp"
 #include "utils/utils.h"
 
@@ -36,9 +40,12 @@ static const char* sim_state_name(RobotState state) {
 
 int main(int argc, char** argv) {
     bool enableApi = true;
+    bool enableGod = true;
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--no-api") == 0)
             enableApi = false;
+        else if (strcmp(argv[i], "--no-god") == 0)
+            enableGod = false;
         else
             LOG_WARNING("SIM: ignoring unknown argument '", argv[i], "'");
     }
@@ -80,12 +87,29 @@ int main(int argc, char** argv) {
     (void)enableApi;
 #endif
 
+#ifdef SIM_HAS_GOD
+    std::thread godThread;
+    if (enableGod) {
+        LOG_GREEN_INFO("SIM: god mode on http://127.0.0.1:", SIM_GOD_PORT, "/god");
+        godThread = std::thread([&robot] {
+            try {
+                sim_god_api_start(&robot);
+            } catch (const std::exception& e) {
+                LOG_ERROR("SIM: god API stopped: ", e.what());
+            }
+        });
+    }
+#else
+    (void)enableGod;
+#endif
+
     sim_scenario_init(&robot);
 
     unsigned long tick = 0;
     while (!g_stopRequested) {
         const unsigned long loopStart = _millis();
 
+        sim_god_apply(&robot);
         sim_scenario_update(&robot);
         if (robot.step())
             break;
@@ -111,6 +135,12 @@ int main(int argc, char** argv) {
         api->stop();
         if (apiThread.joinable())
             apiThread.join();
+    }
+#endif
+#ifdef SIM_HAS_GOD
+    if (godThread.joinable()) {
+        sim_god_api_stop();
+        godThread.join();
     }
 #endif
 

@@ -119,6 +119,31 @@ Notes:
   fetched with CMake `FetchContent` on the first configure, so the default
   build needs network access once).
 
+## God mode
+
+A separate loopback-only Crow server gives direct control over the simulated
+world: move the opponent and loose stones by dragging them on the same table map
+as `/display`, change game-element counts, and press Arduino sensors.
+
+```bash
+./build.sh run
+# then open http://127.0.0.1:8081/god
+```
+
+| Page / endpoint | Content |
+|-----------------|---------|
+| `/god` | Table map (same rendering as `/display`) with draggable opponent and loose stones, plus sensor and element controls |
+| `/god/global` | Same state JSON as `/get_global`, served same-origin for the god page |
+| `/god/state` | Sensors, quarries, loose stones and construction zones |
+| `/god/opponent`, `/god/loose`, `/god/quarry`, `/god/wall`, `/god/tower`, `/god/sensor` | POST updates |
+
+Notes:
+
+- Port `8081` on `127.0.0.1` only; change it with `-DSIM_GOD_PORT=9000`.
+- Writes are queued by `sim_god.cpp` and applied at the top of the match loop,
+  so the god API thread never mutates robot state directly.
+- Skip it with `--no-god`, or leave it out with `-DSIM_GOD=OFF`.
+
 ## The headless match
 
 [`src/sim/scenario.cpp`](src/sim/scenario.cpp) only feeds the match inputs to
@@ -150,6 +175,9 @@ src/sim/sim_lidar.cpp       disabled lidar
 src/sim/sim_mat.cpp         disabled mat client
 src/sim/sim_cam.cpp         simulated ground-truth camera
 src/sim/sim_debug_sound.cpp logged sound stubs
+src/sim/sim_god.cpp         god-mode command queue applied on the main loop
+src/sim/sim_god_api.cpp     loopback god-mode HTTP server
+src/sim/god.html            god-mode table map and controls
 src/sim/scenario.cpp        headless match driver
 ```
 

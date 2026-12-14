@@ -71,6 +71,7 @@ add_library(robot_sim_backend STATIC
     sim/sim_mat.cpp
     sim/sim_cam.cpp
     sim/sim_debug_sound.cpp
+    sim/sim_god.cpp
 )
 target_link_libraries(robot_sim_backend PUBLIC robot_import Threads::Threads)
 
@@ -137,6 +138,19 @@ if(SIM_API)
     add_library(robot_sim_api STATIC "${SIM_RESTAPI_GENERATED}")
     target_link_libraries(robot_sim_api PUBLIC
         robot_logic robot_sim_backend sim_crow Threads::Threads)
+
+    option(SIM_GOD "Build the god-mode API and web page" ON)
+    if(SIM_GOD)
+        set(SIM_GOD_PORT 8081 CACHE STRING "Loopback HTTP port for the god-mode API")
+        set(SIM_GOD_HTML "${CMAKE_CURRENT_SOURCE_DIR}/sim/god.html")
+        add_library(robot_sim_god STATIC sim/sim_god_api.cpp)
+        target_compile_definitions(robot_sim_god PRIVATE
+            SIM_GOD_PORT=${SIM_GOD_PORT}
+            SIM_GOD_HTML_PATH="${SIM_GOD_HTML}"
+            SIM_GOD_HTML_ROOT="${SIM_HTML_ROOT}")
+        target_link_libraries(robot_sim_god PUBLIC
+            robot_logic robot_sim_backend sim_crow Threads::Threads)
+    endif()
 endif()
 
 add_executable(action_simulator
@@ -149,10 +163,16 @@ if(SIM_API)
     target_compile_definitions(action_simulator PRIVATE
         SIM_HAS_API=1
         SIM_API_PORT=${SIM_API_PORT})
+    if(SIM_GOD)
+        target_link_libraries(action_simulator PRIVATE robot_sim_god)
+        target_compile_definitions(action_simulator PRIVATE
+            SIM_HAS_GOD=1
+            SIM_GOD_PORT=${SIM_GOD_PORT})
+    endif()
 endif()
 
 if(BUILD_TESTING)
-    # The smoke test does not need to bind the API port.
-    add_test(NAME headless_demo COMMAND action_simulator --no-api)
+    # The smoke test does not need to bind the API or god-mode ports.
+    add_test(NAME headless_demo COMMAND action_simulator --no-api --no-god)
     set_tests_properties(headless_demo PROPERTIES TIMEOUT 150)
 endif()
