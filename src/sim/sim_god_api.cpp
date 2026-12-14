@@ -160,6 +160,7 @@ static void registerRoutes() {
 
     CROW_ROUTE(g_app, "/god/start").methods(crow::HTTPMethod::POST)([]() {
         sim_god_set_mode(SIM_GOD_RUN);
+        sim_god_request_start();
         return jsonResponse(json{{"ok", true}});
     });
     CROW_ROUTE(g_app, "/god/pause").methods(crow::HTTPMethod::POST)([]() {
@@ -198,28 +199,13 @@ static void registerRoutes() {
 
     CROW_ROUTE(g_app, "/god/quarry").methods(crow::HTTPMethod::POST)([](const crow::request& req) {
         json body;
-        if (!parseBody(req, body) || !body.contains("id"))
+        if (!parseBody(req, body) || !body.contains("id") || !body.contains("count"))
             return errorResponse("invalid request", 400);
         const int id = body["id"].get<int>();
         if (id < 0 || id >= QUARRY_ZONE_COUNT)
             return errorResponse("invalid quarry", 400);
-        bool touched = false;
-        if (body.contains("count")) {
-            if (!pushCmd(SIM_GOD_QUARRY, id, body["count"].get<int>(), 0.0, 0.0, 0.0))
-                return errorResponse("queue full", 503);
-            touched = true;
-        }
-        if (body.contains("x") || body.contains("y") || body.contains("a")) {
-            const position_t cur = g_robot->table.quarry[id].pos;
-            const double x = body.contains("x") ? body["x"].get<double>() : cur.x;
-            const double y = body.contains("y") ? body["y"].get<double>() : cur.y;
-            const double a = body.contains("a") ? body["a"].get<double>() : cur.a;
-            if (!pushCmd(SIM_GOD_QUARRY_POS, id, 0, x, y, a))
-                return errorResponse("queue full", 503);
-            touched = true;
-        }
-        if (!touched)
-            return errorResponse("invalid request", 400);
+        if (!pushCmd(SIM_GOD_QUARRY, id, body["count"].get<int>(), 0.0, 0.0, 0.0))
+            return errorResponse("queue full", 503);
         return jsonResponse(json{{"ok", true}});
     });
 
@@ -234,7 +220,7 @@ static void registerRoutes() {
         const double x = body.contains("x") ? body["x"].get<double>() : cur.pos.x;
         const double y = body.contains("y") ? body["y"].get<double>() : cur.pos.y;
         const double a = body.contains("a") ? body["a"].get<double>() : cur.pos.a;
-        const int count = body.contains("count") ? body["count"].get<int>() : cur.stone_count;
+        const int count = body.contains("count") ? body["count"].get<int>() : -1;
         if (!pushCmd(SIM_GOD_LOOSE, id, count, x, y, a))
             return errorResponse("queue full", 503);
         return jsonResponse(json{{"ok", true}});

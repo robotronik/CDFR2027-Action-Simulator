@@ -8,7 +8,6 @@ enum sim_god_type {
     SIM_GOD_OPPONENT = 0,
     SIM_GOD_SENSOR,
     SIM_GOD_QUARRY,
-    SIM_GOD_QUARRY_POS,
     SIM_GOD_LOOSE,
     SIM_GOD_WALL,
     SIM_GOD_TOWER,
@@ -33,5 +32,7 @@ bool sim_god_push(const sim_god_cmd& cmd);
 void sim_god_apply(Robot* robot);
 void sim_god_set_mode(int mode);
 int sim_god_mode(void);
+void sim_god_request_start(void);
+bool sim_god_take_start_request(void);
 
 #endif /* SIM_GOD_H */

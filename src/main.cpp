@@ -98,9 +98,12 @@ int main(int argc, char** argv) {
                 LOG_ERROR("SIM: god API stopped: ", e.what());
             }
         });
+    } else {
+        sim_god_request_start();
     }
 #else
     (void)enableGod;
+    sim_god_request_start();
 #endif
 
     sim_scenario_init(&robot);

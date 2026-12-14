@@ -122,9 +122,9 @@ Notes:
 ## God mode
 
 A separate loopback-only Crow server gives direct control over the simulated
-world: move the opponent, quarries and loose stones by dragging them on the same
-table map as `/display`, change game-element counts, press Arduino sensors, and
-start/pause/stop the simulation.
+world: drag the opponent and loose stones on the same table map as `/display`,
+click a quarry to empty it and drag out a loose stone, change game-element
+counts, press Arduino sensors, and start/pause/stop the simulation.
 
 ```bash
 ./build.sh run
@@ -133,11 +133,11 @@ start/pause/stop the simulation.
 
 | Page / endpoint | Content |
 |-----------------|---------|
-| `/god` | Table map (same rendering as `/display`) with draggable opponent, quarries and loose stones, plus sensor, element and simulation controls |
+| `/god` | Table map (same rendering as `/display`) with draggable opponent and loose stones, clickable quarries, plus sensor, element and simulation controls |
 | `/god/global` | Same state JSON as `/get_global`, served same-origin for the god page |
 | `/god/state` | Sensors, quarries, loose stones and construction zones |
 | `/god/opponent`, `/god/loose`, `/god/quarry`, `/god/wall`, `/god/tower`, `/god/sensor` | POST updates |
-| `/god/start`, `/god/pause`, `/god/stop` | POST simulation control: resume, freeze the match loop, or stop the simulator |
+| `/god/start`, `/god/pause`, `/god/stop` | POST simulation control: release the start latch and resume, freeze the match loop, or stop the simulator |
 
 Notes:
 
@@ -152,10 +152,14 @@ Notes:
 the imported `Robot` state machine; it never drives the robot itself:
 
 1. asks for the blue team colour,
-2. simulates a start-button press,
-3. releases the start latch once the robot waits for it,
-4. lets the robot's normal action strategy (`ExampleStrategy`) play until the
+2. simulates a start-button press so calibration runs,
+3. waits in `WaitStart` until the god-mode **Start** button is pressed,
+4. releases the start latch to begin the match,
+5. lets the robot's normal action strategy (`ExampleStrategy`) play until the
    end of the match, then re-inserts the start latch so the program exits.
+
+Without a god server (`--no-god` or `-DSIM_GOD=OFF`) the Start request is
+issued automatically, so the headless match still runs to completion.
 
 The simulated camera reports the simulated drive's ground-truth pose, so
 calibration and navigation run unmodified. The main loop runs every

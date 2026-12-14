@@ -22,6 +22,7 @@ static sim_god_cmd g_queue[SIM_GOD_QUEUE_SIZE];
 static int g_head = 0;
 static int g_count = 0;
 static std::atomic<int> g_mode{SIM_GOD_RUN};
+static std::atomic<bool> g_startRequest{false};
 
 void sim_god_set_mode(int mode) {
     g_mode.store(mode);
@@ -29,6 +30,14 @@ void sim_god_set_mode(int mode) {
 
 int sim_god_mode(void) {
     return g_mode.load();
+}
+
+void sim_god_request_start(void) {
+    g_startRequest.store(true);
+}
+
+bool sim_god_take_start_request(void) {
+    return g_startRequest.exchange(false);
 }
 
 bool sim_god_push(const sim_god_cmd& cmd) {
@@ -58,21 +67,14 @@ static void sim_god_apply_one(Robot* robot, const sim_god_cmd& cmd) {
         if (cmd.index >= 0 && cmd.index < QUARRY_ZONE_COUNT)
             robot->table.quarry[cmd.index].stone_count = sim_clamp_count(cmd.value);
         break;
-    case SIM_GOD_QUARRY_POS:
-        if (cmd.index >= 0 && cmd.index < QUARRY_ZONE_COUNT) {
-            position_t& pos = robot->table.quarry[cmd.index].pos;
-            pos.x = cmd.x;
-            pos.y = cmd.y;
-            pos.a = cmd.a;
-        }
-        break;
     case SIM_GOD_LOOSE:
         if (cmd.index >= 0 && cmd.index < SIM_GOD_LOOSE_COUNT) {
             quarry_t& stone = robot->table.looseStones[cmd.index];
             stone.pos.x = cmd.x;
             stone.pos.y = cmd.y;
             stone.pos.a = cmd.a;
-            stone.stone_count = sim_clamp_count(cmd.value);
+            if (cmd.value >= 0)
+                stone.stone_count = sim_clamp_count(cmd.value);
             if (robot->table.looseStoneCount <= cmd.index)
                 robot->table.looseStoneCount = cmd.index + 1;
         }
