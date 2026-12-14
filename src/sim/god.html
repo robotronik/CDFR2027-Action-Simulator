@@ -31,10 +31,11 @@ button.on{background:#2a6f3a;border-color:#3a9}
 <div id="wrap">
   <div id="mapwrap"><canvas id="map" width="3300" height="2300"></canvas></div>
   <aside>
+    <section><h2>Simulation</h2><div class="row"><button id="bstart" onclick="mode('start')">Start</button><button id="bpause" onclick="mode('pause')">Pause</button><button id="bstop" onclick="mode('stop')">Stop</button></div><div class="hint" id="modetext"></div></section>
     <section><h2>Opponent</h2><div class="row"><button onclick="placeOpponent()">Place on table</button></div><div class="hint">Drag the red circle on the map.</div></section>
     <section><h2>Arduino sensors</h2><div id="sensors" class="row"></div></section>
     <section><h2>Quarries</h2><div class="row"><select id="qid"></select><label>stones <input id="qcount" type="number"></label><button onclick="setQuarry()">Set</button></div></section>
-    <section><h2>Loose stones</h2><div class="row"><select id="lid"></select><label>stones <input id="lcount" type="number"></label><button onclick="setLoose()">Set</button></div><div class="hint">Drag stones and the opponent on the map.</div></section>
+    <section><h2>Loose stones</h2><div class="row"><select id="lid"></select><label>stones <input id="lcount" type="number"></label><button onclick="setLoose()">Set</button></div><div class="hint">Drag stones, quarries and the opponent on the map.</div></section>
     <section><h2>Construction zones</h2><div class="row"><select id="zkind"><option value="wall">wall</option><option value="tower">tower</option></select><select id="zid"></select><label>stones <input id="zcount" type="number"></label><button onclick="setZone()">Set</button></div></section>
   </aside>
 </div>
@@ -52,6 +53,7 @@ for(let i=0;i<10;i++){$("qid").add(new Option(i,i));$("zid").add(new Option(i,i)
 for(let i=0;i<4;i++)$("lid").add(new Option(i,i));
 for(let i=0;i<16;i++){const b=document.createElement("button");b.textContent=names[i]||i;b.onclick=()=>post("/god/sensor",{id:i,value:!state.sensors[i]});$("sensors").append(b);sensorBtns.push(b);}
 
+function mode(m){post("/god/"+m,{})}
 function placeOpponent(){post("/god/opponent",{x:0,y:0})}
 function setQuarry(){post("/god/quarry",{id:+$("qid").value,count:+$("qcount").value})}
 function setLoose(){post("/god/loose",{id:+$("lid").value,count:+$("lcount").value})}
@@ -70,14 +72,31 @@ function toTable(e){
 }
 function hit(t){
   if(!global) return null;
+  const cands=[];
   const o=global.table.opponentPos;
-  if(Math.hypot(t.x-o.x,t.y-o.y)<220) return {kind:"opponent",id:0};
+  let d=Math.hypot(t.x-o.x,t.y-o.y);
+  if(d<220) cands.push({h:{kind:"opponent",id:0},s:d/220});
   const ls=global.table.looseStones||[];
   for(let i=0;i<ls.length;i++){
     const s=ls[i];
-    if(s.nb>0&&Math.hypot(t.x-s.x,t.y-s.y)<90) return {kind:"loose",id:i};
+    if(s.nb<=0) continue;
+    d=Math.hypot(t.x-s.x,t.y-s.y);
+    if(d<90) cands.push({h:{kind:"loose",id:i},s:d/90});
   }
-  return null;
+  const qs=global.table.quarry||[];
+  for(let i=0;i<qs.length;i++){
+    const q=qs[i];
+    d=Math.hypot(t.x-q.x,t.y-q.y);
+    if(d<80) cands.push({h:{kind:"quarry",id:i},s:d/80});
+  }
+  if(!cands.length) return null;
+  cands.sort((a,b)=>a.s-b.s);
+  return cands[0].h;
+}
+function srcOf(h){
+  if(h.kind==="opponent") return global.table.opponentPos;
+  if(h.kind==="loose") return global.table.looseStones[h.id];
+  return global.table.quarry[h.id];
 }
 function endDrag(send){
   if(!dragItem) return;
@@ -85,8 +104,9 @@ function endDrag(send){
   dragItem=null;
   canvas.style.cursor="crosshair";
   if(send){
+    const url=d.kind==="opponent"?"/god/opponent":d.kind==="loose"?"/god/loose":"/god/quarry";
     const body=d.kind==="opponent"?{x:move.x,y:move.y}:{id:d.id,x:move.x,y:move.y};
-    post(d.kind==="opponent"?"/god/opponent":"/god/loose",body);
+    post(url,body);
   }else move=null;
   draw(global);
 }
@@ -94,7 +114,7 @@ canvas.addEventListener("pointerdown",e=>{
   if(!global) return;
   const h=hit(toTable(e));
   if(!h) return;
-  const src=h.kind==="opponent"?global.table.opponentPos:global.table.looseStones[h.id];
+  const src=srcOf(h);
   dragItem=h;
   move={kind:h.kind,id:h.id,x:src.x,y:src.y};
   canvas.setPointerCapture(e.pointerId);
@@ -273,8 +293,9 @@ function drawArrow(ctx,x,y,angleDeg){
 
 function drawQuarries(quarries){
   ctx.textAlign="center"; ctx.textBaseline="middle";
-  quarries.forEach(q=>{
-    const px=q["y"]+centerX, py=q["x"]+centerY;
+  quarries.forEach((q,i)=>{
+    const p=(move&&move.kind==="quarry"&&move.id===i)?move:q;
+    const px=p["y"]+centerX, py=p["x"]+centerY;
     const taken=!!q["taken"];
     ctx.beginPath(); ctx.arc(px,py,26,0,Math.PI*2);
     ctx.lineWidth=taken?2:4;
@@ -341,11 +362,16 @@ async function refresh(){
     ]);
     global=g; state=s;
     if(move&&!dragItem){
-      const cur=move.kind==="opponent"?g.table.opponentPos:g.table.looseStones[move.id];
+      const cur=move.kind==="opponent"?g.table.opponentPos
+        :move.kind==="loose"?g.table.looseStones[move.id]:g.table.quarry[move.id];
       if(!cur||Math.hypot(cur.x-move.x,cur.y-move.y)<0.6) move=null;
     }
     draw(g);
     sensorBtns.forEach((b,i)=>b.className=s.sensors[i]?"on":"");
+    $("bstart").className=s.mode===0?"on":"";
+    $("bpause").className=s.mode===1?"on":"";
+    $("bstop").className=s.mode===2?"on":"";
+    $("modetext").textContent=["running","paused","stopping"][s.mode]||"";
     $("status").textContent=`state ${g.status}  pose ${g.pos.x.toFixed(0)},${g.pos.y.toFixed(0)},${g.pos.a.toFixed(0)}  opponent ${g.table.opponentPos.x.toFixed(0)},${g.table.opponentPos.y.toFixed(0)}`;
     if(!init){init=true;loadQuarry();loadLoose();loadZone();}
   }catch(e){}

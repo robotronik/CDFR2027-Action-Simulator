@@ -110,9 +110,14 @@ int main(int argc, char** argv) {
         const unsigned long loopStart = _millis();
 
         sim_god_apply(&robot);
-        sim_scenario_update(&robot);
-        if (robot.step())
+        const int mode = sim_god_mode();
+        if (mode == SIM_GOD_STOP)
             break;
+        if (mode != SIM_GOD_PAUSE) {
+            sim_scenario_update(&robot);
+            if (robot.step())
+                break;
+        }
 
         if (tick % 25 == 0) {
             LOG_INFO("SIM tick=", tick,

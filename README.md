@@ -122,8 +122,9 @@ Notes:
 ## God mode
 
 A separate loopback-only Crow server gives direct control over the simulated
-world: move the opponent and loose stones by dragging them on the same table map
-as `/display`, change game-element counts, and press Arduino sensors.
+world: move the opponent, quarries and loose stones by dragging them on the same
+table map as `/display`, change game-element counts, press Arduino sensors, and
+start/pause/stop the simulation.
 
 ```bash
 ./build.sh run
@@ -132,10 +133,11 @@ as `/display`, change game-element counts, and press Arduino sensors.
 
 | Page / endpoint | Content |
 |-----------------|---------|
-| `/god` | Table map (same rendering as `/display`) with draggable opponent and loose stones, plus sensor and element controls |
+| `/god` | Table map (same rendering as `/display`) with draggable opponent, quarries and loose stones, plus sensor, element and simulation controls |
 | `/god/global` | Same state JSON as `/get_global`, served same-origin for the god page |
 | `/god/state` | Sensors, quarries, loose stones and construction zones |
 | `/god/opponent`, `/god/loose`, `/god/quarry`, `/god/wall`, `/god/tower`, `/god/sensor` | POST updates |
+| `/god/start`, `/god/pause`, `/god/stop` | POST simulation control: resume, freeze the match loop, or stop the simulator |
 
 Notes:
 
@@ -196,7 +198,7 @@ bool pumpOn  = sim_arduino_output(PUMP_1_NUM);     /* recorded actuator write */
 
 `sim_drive.h` exposes `sim_drive_reset()` and `sim_drive_pose()` for tools and
 tests. The simulated drive follows the target sent by `DriveControl` at
-800 mm/s and 180 °/s; `sim_drive_pose()` returns its ground-truth pose.
+300 mm/s and 150 °/s; `sim_drive_pose()` returns its ground-truth pose.
 
 ## Limitations / next steps
 

@@ -55,6 +55,7 @@ static crow::response godState() {
 
     const position_t& opp = g_robot->table.opponentPos;
     json j;
+    j["mode"] = sim_god_mode();
     j["pose"] = {{"x", pose.x}, {"y", pose.y}, {"a", pose.a}};
     j["opponent"] = {{"x", opp.x}, {"y", opp.y}, {"a", opp.a}};
 
@@ -157,6 +158,19 @@ static void registerRoutes() {
     CROW_ROUTE(g_app, "/god/state")([]() { return godState(); });
     CROW_ROUTE(g_app, "/god/global")([]() { return godGlobal(); });
 
+    CROW_ROUTE(g_app, "/god/start").methods(crow::HTTPMethod::POST)([]() {
+        sim_god_set_mode(SIM_GOD_RUN);
+        return jsonResponse(json{{"ok", true}});
+    });
+    CROW_ROUTE(g_app, "/god/pause").methods(crow::HTTPMethod::POST)([]() {
+        sim_god_set_mode(SIM_GOD_PAUSE);
+        return jsonResponse(json{{"ok", true}});
+    });
+    CROW_ROUTE(g_app, "/god/stop").methods(crow::HTTPMethod::POST)([]() {
+        sim_god_set_mode(SIM_GOD_STOP);
+        return jsonResponse(json{{"ok", true}});
+    });
+
     CROW_ROUTE(g_app, "/god/opponent").methods(crow::HTTPMethod::POST)([](const crow::request& req) {
         json body;
         if (!parseBody(req, body))
@@ -184,13 +198,28 @@ static void registerRoutes() {
 
     CROW_ROUTE(g_app, "/god/quarry").methods(crow::HTTPMethod::POST)([](const crow::request& req) {
         json body;
-        if (!parseBody(req, body) || !body.contains("id") || !body.contains("count"))
+        if (!parseBody(req, body) || !body.contains("id"))
             return errorResponse("invalid request", 400);
         const int id = body["id"].get<int>();
         if (id < 0 || id >= QUARRY_ZONE_COUNT)
             return errorResponse("invalid quarry", 400);
-        if (!pushCmd(SIM_GOD_QUARRY, id, body["count"].get<int>(), 0.0, 0.0, 0.0))
-            return errorResponse("queue full", 503);
+        bool touched = false;
+        if (body.contains("count")) {
+            if (!pushCmd(SIM_GOD_QUARRY, id, body["count"].get<int>(), 0.0, 0.0, 0.0))
+                return errorResponse("queue full", 503);
+            touched = true;
+        }
+        if (body.contains("x") || body.contains("y") || body.contains("a")) {
+            const position_t cur = g_robot->table.quarry[id].pos;
+            const double x = body.contains("x") ? body["x"].get<double>() : cur.x;
+            const double y = body.contains("y") ? body["y"].get<double>() : cur.y;
+            const double a = body.contains("a") ? body["a"].get<double>() : cur.a;
+            if (!pushCmd(SIM_GOD_QUARRY_POS, id, 0, x, y, a))
+                return errorResponse("queue full", 503);
+            touched = true;
+        }
+        if (!touched)
+            return errorResponse("invalid request", 400);
         return jsonResponse(json{{"ok", true}});
     });
 
