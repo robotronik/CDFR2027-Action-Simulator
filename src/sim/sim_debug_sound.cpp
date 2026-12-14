@@ -4,7 +4,7 @@
 
 namespace debugSound {
 
-void play(const std::string& name) {
+void play(const char* name) {
     LOG_DEBUG("SIM: sound '", name, "'");
 }
 
