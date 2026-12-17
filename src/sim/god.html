@@ -59,7 +59,7 @@ function setQuarry(){post("/god/quarry",{id:+$("qid").value,count:+$("qcount").v
 function setLoose(){post("/god/loose",{id:+$("lid").value,count:+$("lcount").value})}
 function setZone(){post("/god/"+$("zkind").value,{id:+$("zid").value,count:+$("zcount").value})}
 function loadQuarry(){$("qcount").value=state.quarry[$("qid").value]}
-function loadLoose(){$("lcount").value=state.loose[$("lid").value].nb}
+function loadLoose(){const s=state.loose[$("lid").value];$("lcount").value=s?s.nb:0}
 function loadZone(){$("zcount").value=state[$("zkind").value][$("zid").value]}
 for(const [id,fn] of [["qid",loadQuarry],["lid",loadLoose],["zid",loadZone],["zkind",loadZone]])$(id).onchange=fn;
 
@@ -102,12 +102,7 @@ function srcOf(h){
 }
 function freeLooseSlot(){
   const loose=state?state.loose:(global.table.looseStones||[]);
-  for(let i=0;i<4;i++){
-    const nb=loose[i]?loose[i].nb:0;
-    const busy=(dragItem&&dragItem.kind==="loose"&&dragItem.id===i)||(move&&move.kind==="loose"&&move.id===i);
-    if(nb<=0&&!busy) return i;
-  }
-  return -1;
+  return loose.length < 4 ? loose.length : -1;
 }
 function endDrag(send){
   if(!dragItem) return;
@@ -209,7 +204,7 @@ function drawStone(x,y,a){
   const px=y+centerX, py=x+centerY, r=55;
   ctx.save();
   ctx.translate(px,py); ctx.rotate(a*Math.PI/180);
-  ctx.fillStyle="rgba(210,170,90,0.85)"; ctx.strokeStyle="#a67c2e"; ctx.lineWidth=4;
+  ctx.fillStyle="rgba(250,210,50,0.55)"; ctx.strokeStyle="rgba(255,225,100,0.95)"; ctx.lineWidth=4;
   ctx.fillRect(-r,-r,2*r,2*r); ctx.strokeRect(-r,-r,2*r,2*r);
   ctx.restore();
 }
@@ -240,8 +235,8 @@ function drawRobot(ctx,x,y,angleDeg,hull,stones,grippers){
   ctx.closePath(); ctx.stroke();
   if(stones&&stones.length){
     ctx.save();
-    ctx.fillStyle="rgba(210,170,90,0.65)";
-    ctx.strokeStyle="rgba(230,200,120,0.95)";
+    ctx.fillStyle="rgba(70,170,255,0.55)";
+    ctx.strokeStyle="rgba(120,210,255,0.95)";
     ctx.lineWidth=2;
     stones.forEach(stone=>{
       ctx.beginPath();
@@ -340,8 +335,9 @@ function drawPoint(ctx,x,y){
 function drawPathfinding(pathfinding){
   const obstacles=pathfinding["obstacles"]||[];
   const kindColors={
-    stone:"red", opponent:"red", corner:"rgba(140,140,140,0.7)",
-    wall:"rgba(210,150,40,0.95)", gate:"rgba(30,180,200,0.95)", tower:"rgba(170,100,210,0.95)"
+    quarry:"rgba(80,230,120,0.95)", loose:"rgba(250,210,50,0.95)",
+    opponent:"red", corner:"rgba(140,140,140,0.7)",
+    wall:"rgba(210,120,40,0.95)", tower:"rgba(170,100,210,0.95)"
   };
   ctx.lineWidth=6;
   obstacles.forEach(ob=>{

@@ -66,24 +66,28 @@ static crow::response godState() {
 
     json quarry = json::array();
     for (int i = 0; i < QUARRY_ZONE_COUNT; ++i)
-        quarry.push_back(g_robot->table.quarry[i].stone_count);
+        quarry.push_back(g_robot->table.quarry[i].stones.size());
     j["quarry"] = quarry;
 
     json loose = json::array();
-    for (int i = 0; i < SIM_GOD_LOOSE_COUNT; ++i) {
-        const quarry_t& s = g_robot->table.looseStones[i];
-        loose.push_back({{"x", s.pos.x}, {"y", s.pos.y}, {"a", s.pos.a}, {"nb", s.stone_count}});
+    for (const StoneObject& s : g_robot->table.looseStones) {
+        loose.push_back({{"x", s.pos.x},
+                         {"y", s.pos.y},
+                         {"a", s.pos.a},
+                         {"level", s.heightLevel},
+                         {"vertical", s.vertical},
+                         {"nb", 1}});
     }
     j["loose"] = loose;
 
     json wall = json::array();
     for (int i = 0; i < WALL_ZONE_COUNT; ++i)
-        wall.push_back(g_robot->table.wallZone[i].stone_count);
+        wall.push_back(g_robot->table.wallZone[i].stones.size());
     j["wall"] = wall;
 
     json tower = json::array();
     for (int i = 0; i < TOWER_ZONE_COUNT; ++i)
-        tower.push_back(g_robot->table.towerZone[i].stone_count);
+        tower.push_back(g_robot->table.towerZone[i].stones.size());
     j["tower"] = tower;
     return jsonResponse(j);
 }
@@ -214,12 +218,15 @@ static void registerRoutes() {
         if (!parseBody(req, body) || !body.contains("id"))
             return errorResponse("invalid request", 400);
         const int id = body["id"].get<int>();
-        if (id < 0 || id >= SIM_GOD_LOOSE_COUNT)
+        if (id < 0 || id >= SIM_GOD_LOOSE_COUNT ||
+            id > static_cast<int>(g_robot->table.looseStones.size()))
             return errorResponse("invalid loose stone", 400);
-        const quarry_t& cur = g_robot->table.looseStones[id];
-        const double x = body.contains("x") ? body["x"].get<double>() : cur.pos.x;
-        const double y = body.contains("y") ? body["y"].get<double>() : cur.pos.y;
-        const double a = body.contains("a") ? body["a"].get<double>() : cur.pos.a;
+        const StoneObject* cur = id < static_cast<int>(g_robot->table.looseStones.size())
+                                      ? &g_robot->table.looseStones[id]
+                                      : nullptr;
+        const double x = body.contains("x") ? body["x"].get<double>() : (cur ? cur->pos.x : 0.0);
+        const double y = body.contains("y") ? body["y"].get<double>() : (cur ? cur->pos.y : 0.0);
+        const double a = body.contains("a") ? body["a"].get<double>() : (cur ? cur->pos.a : 0.0);
         const int count = body.contains("count") ? body["count"].get<int>() : -1;
         if (!pushCmd(SIM_GOD_LOOSE, id, count, x, y, a))
             return errorResponse("queue full", 503);
