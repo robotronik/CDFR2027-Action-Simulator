@@ -111,9 +111,16 @@ Notes:
 - Port `8080` (not the robot's privileged `80`); change it with
   `-DSIM_API_PORT=9000` at configure time.
 - `restAPI.cpp` is copied into the build directory at configure time, with only
-  the port and the absolute HTML paths rewritten. Some endpoints have no
-  simulated data: `/preview` and `/objects` stay empty (no camera image), and
-  lidar/mat endpoints report nothing.
+  the port and the absolute HTML paths rewritten. `/objects` reports every
+  stone currently on the simulated table (quarries, loose stones, walls and
+  towers) as camera game elements; the simulator adds `/stones`, which returns
+  every stone (including carried ones) in the `StoneObject` shape from the
+  imported program (`x`, `y`, `a`, `heightLevel`, `vertical`, `carrying`).
+  The simulator also adds `POST /sim/start`, `/sim/pause`, `/sim/stop` and
+  `GET /sim/state` on the same port as the robot REST API, mirroring the
+  god-mode simulation controls (`mode`: 0 run, 1 pause, 2 stop).
+  `/preview` stays empty (no camera image), and lidar/mat endpoints report
+  nothing.
 - Skip the server with `./build/bin/action_simulator --no-api`, or leave it out
   of the build entirely with `-DSIM_API=OFF` (Crow/Asio are header-only and
   fetched with CMake `FetchContent` on the first configure, so the default
@@ -201,12 +208,13 @@ bool pumpOn  = sim_arduino_output(PUMP_1_NUM);     /* recorded actuator write */
 ```
 
 `sim_drive.h` exposes `sim_drive_reset()` and `sim_drive_pose()` for tools and
-tests. The simulated drive follows the target sent by `DriveControl` at
-300 mm/s and 150 °/s; `sim_drive_pose()` returns its ground-truth pose.
+tests. The simulated drive follows the target sent by `DriveControl` with
+linear/angular inertia (acceleration and braking limits) up to 900 mm/s and
+150 °/s; `sim_drive_pose()` returns its ground-truth pose.
 
 ## Limitations / next steps
 
-- The field, lidar and mat are not simulated yet; the table stays at its
-  default state (full quarries, empty construction zones).
-- The camera is a perfect ground-truth sensor: no image, no ArUco detection.
-- No GUI and no REST API yet.
+- Lidar and mat are not simulated yet; the table starts with full quarries and
+  empty construction zones, and only the imported actions and god mode change it.
+- The camera is a perfect ground-truth sensor: no image, no ArUco detection. Its
+  `/objects` endpoint mirrors the simulated table stones.

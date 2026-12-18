@@ -70,6 +70,7 @@ add_library(robot_sim_backend STATIC
     sim/sim_lidar.cpp
     sim/sim_mat.cpp
     sim/sim_cam.cpp
+    sim/sim_stones.cpp
     sim/sim_debug_sound.cpp
     sim/sim_god.cpp
 )
@@ -126,6 +127,23 @@ if(SIM_API)
         sim_restapi_content "${sim_restapi_content}")
     string(REPLACE "\"html/" "\"${SIM_HTML_ROOT}/"
         sim_restapi_content "${sim_restapi_content}")
+
+    # Simulator-only routes exposing every StoneObject (stacking level,
+    # vertical, carrying) through the same server as the imported REST API.
+    if(NOT sim_restapi_content MATCHES "#include \"manual_mode.hpp\"")
+        message(FATAL_ERROR
+            "restAPI.cpp no longer includes manual_mode.hpp; update the simulator patch")
+    endif()
+    string(REPLACE "#include \"manual_mode.hpp\""
+        "#include \"manual_mode.hpp\"\n#include \"sim/sim_api_extra.h\""
+        sim_restapi_content "${sim_restapi_content}")
+    if(NOT sim_restapi_content MATCHES "app\\.loglevel\\(crow::LogLevel::Warning\\)")
+        message(FATAL_ERROR
+            "restAPI.cpp no longer calls app.loglevel(crow::LogLevel::Warning); update the simulator patch")
+    endif()
+    string(REPLACE "app.loglevel(crow::LogLevel::Warning)"
+        "sim_register_stone_routes(app, robot);\n    app.loglevel(crow::LogLevel::Warning)"
+        sim_restapi_content "${sim_restapi_content}")
     set(SIM_RESTAPI_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/sim_restAPI.cpp")
     set(sim_restapi_previous "")
     if(EXISTS "${SIM_RESTAPI_GENERATED}")
@@ -135,7 +153,9 @@ if(SIM_API)
         file(WRITE "${SIM_RESTAPI_GENERATED}" "${sim_restapi_content}")
     endif()
 
-    add_library(robot_sim_api STATIC "${SIM_RESTAPI_GENERATED}")
+    add_library(robot_sim_api STATIC
+        "${SIM_RESTAPI_GENERATED}"
+        sim/sim_api_extra.cpp)
     target_link_libraries(robot_sim_api PUBLIC
         robot_logic robot_sim_backend sim_crow Threads::Threads)
 

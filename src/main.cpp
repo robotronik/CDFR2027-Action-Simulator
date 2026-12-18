@@ -16,6 +16,7 @@
 #endif
 #include "sim/scenario.h"
 #include "sim/sim_god.h"
+#include "sim/sim_stones.h"
 #include "utils/logger.hpp"
 #include "utils/utils.h"
 
@@ -121,6 +122,7 @@ int main(int argc, char** argv) {
             if (robot.step())
                 break;
         }
+        sim_stones_update_world(&robot);
 
         if (tick % 25 == 0) {
             LOG_INFO("SIM tick=", tick,
