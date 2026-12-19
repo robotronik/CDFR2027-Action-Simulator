@@ -50,7 +50,6 @@ add_library(robot_logic STATIC
     "${ROBOT_MODULES}/defs/src/structs.cpp"
     "${ROBOT_MODULES}/lidar/src/lidarAnalize.cpp"
     "${ROBOT_MODULES}/mat/src/matTypes.cpp"
-    "${ROBOT_MODULES}/utils/src/logger.cpp"
 )
 target_link_libraries(robot_logic PUBLIC robot_import Threads::Threads)
 
@@ -73,6 +72,7 @@ add_library(robot_sim_backend STATIC
     sim/sim_stones.cpp
     sim/sim_debug_sound.cpp
     sim/sim_god.cpp
+    sim/sim_logger.cpp
 )
 target_link_libraries(robot_sim_backend PUBLIC robot_import Threads::Threads)
 
@@ -128,22 +128,6 @@ if(SIM_API)
     string(REPLACE "\"html/" "\"${SIM_HTML_ROOT}/"
         sim_restapi_content "${sim_restapi_content}")
 
-    # Simulator-only routes exposing every StoneObject (stacking level,
-    # vertical, carrying) through the same server as the imported REST API.
-    if(NOT sim_restapi_content MATCHES "#include \"manual_mode.hpp\"")
-        message(FATAL_ERROR
-            "restAPI.cpp no longer includes manual_mode.hpp; update the simulator patch")
-    endif()
-    string(REPLACE "#include \"manual_mode.hpp\""
-        "#include \"manual_mode.hpp\"\n#include \"sim/sim_api_extra.h\""
-        sim_restapi_content "${sim_restapi_content}")
-    if(NOT sim_restapi_content MATCHES "app\\.loglevel\\(crow::LogLevel::Warning\\)")
-        message(FATAL_ERROR
-            "restAPI.cpp no longer calls app.loglevel(crow::LogLevel::Warning); update the simulator patch")
-    endif()
-    string(REPLACE "app.loglevel(crow::LogLevel::Warning)"
-        "sim_register_stone_routes(app, robot);\n    app.loglevel(crow::LogLevel::Warning)"
-        sim_restapi_content "${sim_restapi_content}")
     set(SIM_RESTAPI_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/sim_restAPI.cpp")
     set(sim_restapi_previous "")
     if(EXISTS "${SIM_RESTAPI_GENERATED}")
@@ -153,9 +137,7 @@ if(SIM_API)
         file(WRITE "${SIM_RESTAPI_GENERATED}" "${sim_restapi_content}")
     endif()
 
-    add_library(robot_sim_api STATIC
-        "${SIM_RESTAPI_GENERATED}"
-        sim/sim_api_extra.cpp)
+    add_library(robot_sim_api STATIC "${SIM_RESTAPI_GENERATED}")
     target_link_libraries(robot_sim_api PUBLIC
         robot_logic robot_sim_backend sim_crow Threads::Threads)
 
@@ -172,6 +154,15 @@ if(SIM_API)
             robot_logic robot_sim_backend sim_crow Threads::Threads)
     endif()
 endif()
+
+# Embeddable shared library for Unity (no REST/Crow dependency). The host
+# drives the 50 Hz loop by calling sim_embed_step().
+add_library(sim_embed SHARED
+    sim/sim_embed.cpp
+    sim/scenario.cpp
+)
+target_link_libraries(sim_embed PRIVATE robot_logic robot_sim_backend)
+target_include_directories(sim_embed PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 
 add_executable(action_simulator
     main.cpp

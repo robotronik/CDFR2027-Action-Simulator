@@ -31,6 +31,7 @@ enum sim_god_mode {
 bool sim_god_push(const sim_god_cmd& cmd);
 void sim_god_apply(Robot* robot);
 void sim_god_set_mode(int mode);
+void sim_god_reset(void);
 int sim_god_mode(void);
 void sim_god_request_start(void);
 bool sim_god_take_start_request(void);

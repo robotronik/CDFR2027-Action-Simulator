@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "sim/sim_drive.h"
-#include "sim/sim_stones.h"
 #include "utils/logger.hpp"
 
 static double sim_deg_to_rad(double deg) {
@@ -82,21 +81,7 @@ bool Cam::getPreview(std::vector<unsigned char>& jpeg) const {
 
 std::vector<GameElement> Cam::getGameElements(const position_t& cameraPose) const {
     (void)cameraPose;
-
-    const std::vector<StoneObject> stones = sim_stones_snapshot();
-    std::vector<GameElement> elements;
-    elements.reserve(stones.size());
-    for (const StoneObject& stone : stones) {
-        GameElement element;
-        element.x = stone.pos.x;
-        element.y = stone.pos.y;
-        element.z = sim_stone_z_mm(stone);
-        element.roll = stone.vertical ? 90.0 : 0.0;
-        element.pitch = 0.0;
-        element.yaw = stone.pos.a;
-        elements.push_back(element);
-    }
-    return elements;
+    return {};
 }
 
 bool Cam::getRawPreview(std::vector<unsigned char>& jpeg) const {

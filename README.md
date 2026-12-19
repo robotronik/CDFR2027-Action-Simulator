@@ -111,16 +111,9 @@ Notes:
 - Port `8080` (not the robot's privileged `80`); change it with
   `-DSIM_API_PORT=9000` at configure time.
 - `restAPI.cpp` is copied into the build directory at configure time, with only
-  the port and the absolute HTML paths rewritten. `/objects` reports every
-  stone currently on the simulated table (quarries, loose stones, walls and
-  towers) as camera game elements; the simulator adds `/stones`, which returns
-  every stone (including carried ones) in the `StoneObject` shape from the
-  imported program (`x`, `y`, `a`, `heightLevel`, `vertical`, `carrying`).
-  The simulator also adds `POST /sim/start`, `/sim/pause`, `/sim/stop` and
-  `GET /sim/state` on the same port as the robot REST API, mirroring the
-  god-mode simulation controls (`mode`: 0 run, 1 pause, 2 stop).
-  `/preview` stays empty (no camera image), and lidar/mat endpoints report
-  nothing.
+  the port and the absolute HTML paths rewritten. Some endpoints have no
+  simulated data: `/preview` and `/objects` stay empty (no camera image), and
+  lidar/mat endpoints report nothing.
 - Skip the server with `./build/bin/action_simulator --no-api`, or leave it out
   of the build entirely with `-DSIM_API=OFF` (Crow/Asio are header-only and
   fetched with CMake `FetchContent` on the first configure, so the default
@@ -152,6 +145,47 @@ Notes:
 - Writes are queued by `sim_god.cpp` and applied at the top of the match loop,
   so the god API thread never mutates robot state directly.
 - Skip it with `--no-god`, or leave it out with `-DSIM_GOD=OFF`.
+
+## Embedded native plugin (Unity)
+
+`./build.sh lib` configures a REST-free build (`-DSIM_API=OFF`) and builds only
+the `sim_embed` shared library, then copies it to the Unity project as
+`Assets/Plugins/x86_64/libsim_embed.so` (override the destination with
+`UNITY_PROJECT_DIR=...`). The host owns the 50 Hz loop:
+
+```c
+#include "sim/sim_embed.h"
+
+sim_embed_create();        /* boot the imported Robot, wait in WaitStart */
+/* every 20 ms, on the main thread: */
+sim_embed_step();
+sim_embed_start();         /* release the start latch (also resumes) */
+sim_embed_pause();
+sim_embed_stop();
+
+SimRobotInfo info;
+sim_embed_get_info(&info);
+SimStone stones[256];
+int count = sim_embed_get_stones(stones, 256);
+SimPathPoint path[256];
+int found;
+double length_mm;
+int path_count = sim_embed_get_path(path, 256, &found, &length_mm);
+int obstacles = sim_embed_obstacle_count();
+int kind;
+SimVec2 corners[16];
+sim_embed_get_obstacle(0, &kind, corners, 16);
+sim_embed_set_opponent(x, y, a);
+sim_embed_destroy();
+```
+
+The API uses millimetres/degrees like the rest of the program. `sim_embed_step()`
+does one simulator tick (god queue, scenario, `Robot::step()`, stone snapshot);
+nothing runs on a background thread. `sim_embed_start()` after a stop creates a
+fresh match. `sim_embed_set_robot_color(1|2)` selects Blue/Yellow before the
+match (restarting calibration when toggled after calibration; ignored in Run).
+The robot program's logger file output is replaced by `sim/sim_logger.cpp` so
+an embedded host never writes next to its executable.
 
 ## The headless match
 
@@ -191,6 +225,8 @@ src/sim/sim_debug_sound.cpp logged sound stubs
 src/sim/sim_god.cpp         god-mode command queue applied on the main loop
 src/sim/sim_god_api.cpp     loopback god-mode HTTP server
 src/sim/god.html            god-mode table map and controls
+src/sim/sim_embed.h/.cpp    C API for the embedded Unity plugin
+src/sim/sim_logger.cpp      console-only logger for simulator builds
 src/sim/scenario.cpp        headless match driver
 ```
 
@@ -216,5 +252,6 @@ linear/angular inertia (acceleration and braking limits) up to 900 mm/s and
 
 - Lidar and mat are not simulated yet; the table starts with full quarries and
   empty construction zones, and only the imported actions and god mode change it.
-- The camera is a perfect ground-truth sensor: no image, no ArUco detection. Its
-  `/objects` endpoint mirrors the simulated table stones.
+- The opponent starts detected in its starting zone (mirrored according to the
+  robot's team) instead of reported unknown; god/embed writes can move it.
+- The camera is a perfect ground-truth sensor: no image, no ArUco detection.

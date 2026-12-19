@@ -28,6 +28,14 @@ void sim_god_set_mode(int mode) {
     g_mode.store(mode);
 }
 
+void sim_god_reset(void) {
+    std::lock_guard<std::mutex> lock(g_godMutex);
+    g_head = 0;
+    g_count = 0;
+    g_mode.store(SIM_GOD_RUN);
+    g_startRequest.store(false);
+}
+
 int sim_god_mode(void) {
     return g_mode.load();
 }

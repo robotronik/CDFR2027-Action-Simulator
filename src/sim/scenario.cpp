@@ -25,36 +25,79 @@ enum sim_scenario_phase {
 
 static enum sim_scenario_phase g_phase = SIM_PHASE_BOOT;
 static unsigned long g_phaseStart = 0;
+static int g_phaseTicks = 0;
 static bool g_scenarioDone = false;
+static TeamColor g_teamColor = TeamColor::Blue;
+
+/* Opponent starts opposite the robot: mirror of the blue START_POSITION. */
+static position_t opponent_start_position() {
+    if (g_teamColor == TeamColor::Yellow)
+        return position_t{.x = 0.0, .y = 1250.0, .a = -90.0};
+    return position_t{.x = 0.0, .y = -1250.0, .a = 90.0};
+}
+
+static void ensure_opponent_detected(Robot* robot) {
+    if (robot == nullptr)
+        return;
+    /* The program resets opponentPos to OPPONENT_POS_UNKNOWN (x = 3000) on
+     * calibration. Since the lidar is not simulated, keep the opponent visible
+     * in its starting zone by default. Explicit god/embed writes (x < 2000) are
+     * left untouched. */
+    if (robot->table.opponentPos.x >= 2000.0) {
+        robot->table.opponentPos = opponent_start_position();
+    }
+}
+
+void sim_scenario_set_color(int color) {
+    if (color < static_cast<int>(TeamColor::None) ||
+        color > static_cast<int>(TeamColor::Yellow))
+        return;
+    g_teamColor = static_cast<TeamColor>(color);
+}
+
+int sim_scenario_get_color(void) {
+    return static_cast<int>(g_teamColor);
+}
 
 void sim_scenario_init(Robot* robot) {
-    (void)robot;
+    ensure_opponent_detected(robot);
     g_phase = SIM_PHASE_BOOT;
     g_phaseStart = _millis();
+    g_phaseTicks = 0;
     g_scenarioDone = false;
 }
 
 void sim_scenario_update(Robot* robot) {
-    if (robot == nullptr || g_scenarioDone)
+    if (robot == nullptr)
+        return;
+    ensure_opponent_detected(robot);
+    if (g_scenarioDone)
         return;
 
     const unsigned long now = _millis();
 
     switch (g_phase) {
     case SIM_PHASE_BOOT:
-        if (now - g_phaseStart >= 200) {
-            robot->requestColor(TeamColor::Blue);
+        /* Count simulator ticks rather than wall time so a host hitch (Unity
+         * fast-forwarding fixed updates) cannot skip the boot delay. */
+        if (++g_phaseTicks >= 10) {
+            robot->requestColor(g_teamColor);
             g_phase = SIM_PHASE_PRESS_START;
             g_phaseStart = now;
+            g_phaseTicks = 0;
         }
         break;
 
     case SIM_PHASE_PRESS_START:
+        /* Hold the button for 10 Robot::step() calls. The robot debounces over
+         * five consecutive reads, so a wall-clock pulse can be missed when a
+         * host frame skips several fixed updates. */
         sim_arduino_set_sensor(BUTTON_SENSOR_NUM, true);
-        if (now - g_phaseStart >= 200) {
+        if (++g_phaseTicks >= 10) {
             sim_arduino_set_sensor(BUTTON_SENSOR_NUM, false);
             g_phase = SIM_PHASE_WAIT_START_STATE;
             g_phaseStart = now;
+            g_phaseTicks = 0;
         }
         break;
 

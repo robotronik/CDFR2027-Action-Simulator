@@ -1,0 +1,366 @@
+/*
+ * Native-plugin entry points for the Unity visualisation.
+ *
+ * The host calls sim_embed_step() once per 50 Hz fixed update on its main
+ * thread, so no background thread or locking is needed inside the library.
+ * Everything uses the simulator's global backend state (drive, stones, god
+ * mode, scenario) which matches the standalone executable.
+ */
+#include "sim/sim_embed.h"
+
+#include <math.h>
+#include <string.h>
+
+#include <string>
+#include <vector>
+
+#include "Robot.hpp"
+#include "defs/constante.h"
+#include "navigation/pathfind.hpp"
+#include "sim/scenario.h"
+#include "sim/sim_god.h"
+#include "sim/sim_stones.h"
+#include "utils/json.hpp"
+#include "utils/utils.h"
+
+using json = nlohmann::json;
+
+namespace {
+
+constexpr int kMaxPathPoints = 256;
+constexpr int kMaxObstacles = 32;
+constexpr int kMaxCorners = 16;
+
+struct EmbedObstacle {
+    int kind;
+    int corner_count;
+    SimVec2 corners[kMaxCorners];
+};
+
+Robot* g_robot = nullptr;
+int g_tick = 0;
+bool g_finished = false;
+bool g_stopped = false;
+
+SimPathPoint g_path[kMaxPathPoints];
+int g_path_count = 0;
+int g_path_found = 0;
+double g_path_length = 0.0;
+EmbedObstacle g_obstacles[kMaxObstacles];
+int g_obstacle_count = 0;
+int g_path_snapshot_tick = -1;
+
+int obstacle_kind_from_name(const std::string& name) {
+    if (name == "quarry") return 0;
+    if (name == "loose") return 1;
+    if (name == "wall") return 2;
+    if (name == "tower") return 3;
+    if (name == "corner") return 4;
+    if (name == "opponent") return 5;
+    return 2;
+}
+
+void refresh_path_snapshot() {
+    g_path_count = 0;
+    g_path_found = 0;
+    g_path_length = 0.0;
+    g_obstacle_count = 0;
+    if (g_robot == nullptr) {
+        g_path_snapshot_tick = g_tick;
+        return;
+    }
+
+    json snapshot;
+    to_json(snapshot, g_robot->pathfind);
+
+    auto pathIt = snapshot.find("path");
+    if (pathIt != snapshot.end() && pathIt->is_array()) {
+        for (const auto& point : *pathIt) {
+            if (g_path_count >= kMaxPathPoints) break;
+            SimPathPoint p{};
+            p.x = point.value("x", 0.0);
+            p.y = point.value("y", 0.0);
+            p.a = point.value("a", 0.0);
+            g_path[g_path_count++] = p;
+        }
+    }
+    g_path_found = (snapshot.value("found", false)) ? 1 : 0;
+    g_path_length = snapshot.value("length_mm", 0.0);
+
+    auto obstaclesIt = snapshot.find("obstacles");
+    if (obstaclesIt != snapshot.end() && obstaclesIt->is_array()) {
+        for (const auto& obstacle : *obstaclesIt) {
+            if (g_obstacle_count >= kMaxObstacles) break;
+            EmbedObstacle& out = g_obstacles[g_obstacle_count];
+            memset(&out, 0, sizeof(out));
+            out.kind = obstacle_kind_from_name(obstacle.value("kind", "wall"));
+            auto cornersIt = obstacle.find("corners");
+            if (cornersIt != obstacle.end() && cornersIt->is_array()) {
+                for (const auto& corner : *cornersIt) {
+                    if (out.corner_count >= kMaxCorners) break;
+                    out.corners[out.corner_count].x = corner.value("x", 0.0);
+                    out.corners[out.corner_count].y = corner.value("y", 0.0);
+                    out.corner_count++;
+                }
+            }
+            g_obstacle_count++;
+        }
+    }
+    g_path_snapshot_tick = g_tick;
+}
+
+void ensure_path_snapshot() {
+    if (g_path_snapshot_tick != g_tick)
+        refresh_path_snapshot();
+}
+
+} // namespace
+
+extern "C" int sim_embed_create(void) {
+    if (g_robot != nullptr)
+        sim_embed_destroy();
+
+    g_robot = new Robot();
+    g_robot->isTestMode = false;
+    g_robot->isLidarEnabled = false;
+    g_robot->isMatEnabled = false;
+    g_robot->isCameraEnabled = true; /* simulated: ground-truth localisation */
+    g_robot->isEmulatingI2C = true;
+
+    if (!g_robot->startup()) {
+        delete g_robot;
+        g_robot = nullptr;
+        return 0;
+    }
+    g_robot->colorTeam = static_cast<TeamColor>(sim_scenario_get_color());
+
+    sim_god_reset();
+    sim_scenario_init(g_robot);
+    sim_stones_update_world(g_robot);
+
+    g_tick = 0;
+    g_finished = false;
+    g_stopped = false;
+    g_path_snapshot_tick = -1;
+    ensure_path_snapshot();
+    return 1;
+}
+
+extern "C" void sim_embed_destroy(void) {
+    if (g_robot != nullptr) {
+        /* Do not call shutdown(): it sleeps 1 s for the sound to finish. */
+        delete g_robot;
+        g_robot = nullptr;
+    }
+    g_tick = 0;
+    g_finished = false;
+    g_stopped = true;
+    g_path_count = 0;
+    g_path_found = 0;
+    g_path_length = 0.0;
+    g_obstacle_count = 0;
+    g_path_snapshot_tick = -1;
+}
+
+extern "C" int sim_embed_create_ok(void) {
+    return g_robot != nullptr ? 1 : 0;
+}
+
+extern "C" int sim_embed_step(void) {
+    if (g_robot == nullptr)
+        return 0;
+    if (g_stopped || sim_god_mode() == SIM_GOD_STOP) {
+        g_stopped = true;
+        return 0;
+    }
+
+    sim_god_apply(g_robot);
+    if (sim_god_mode() != SIM_GOD_PAUSE) {
+        sim_scenario_update(g_robot);
+        if (g_robot->step()) {
+            g_finished = true;
+            g_stopped = true;
+        }
+    }
+    sim_stones_update_world(g_robot);
+    ++g_tick;
+    return g_stopped ? 0 : 1;
+}
+
+extern "C" int sim_embed_start(void) {
+    if (g_robot == nullptr || g_stopped || g_finished) {
+        if (!sim_embed_create())
+            return 0;
+    }
+    sim_god_set_mode(SIM_GOD_RUN);
+    sim_god_request_start();
+    return 1;
+}
+
+extern "C" int sim_embed_pause(void) {
+    if (g_robot == nullptr || g_stopped)
+        return 0;
+    sim_god_set_mode(SIM_GOD_PAUSE);
+    return 1;
+}
+
+extern "C" int sim_embed_stop(void) {
+    if (g_robot == nullptr)
+        return 0;
+    sim_god_set_mode(SIM_GOD_STOP);
+    g_stopped = true;
+    return 1;
+}
+
+extern "C" int sim_embed_reset(void) {
+    return sim_embed_create();
+}
+
+extern "C" int sim_embed_set_mode(int mode) {
+    if (g_robot == nullptr)
+        return 0;
+    sim_god_set_mode(mode);
+    if (mode == SIM_GOD_STOP)
+        g_stopped = true;
+    else if (mode == SIM_GOD_RUN)
+        g_stopped = false;
+    return 1;
+}
+
+extern "C" int sim_embed_get_mode(void) {
+    return sim_god_mode();
+}
+
+extern "C" int sim_embed_set_robot_pose(double x, double y, double a) {
+    if (g_robot == nullptr)
+        return 0;
+    const position_t pose = {.x = x, .y = y, .a = a};
+    g_robot->drive.setCoordinates(pose);
+    return 1;
+}
+
+extern "C" int sim_embed_set_opponent(double x, double y, double a) {
+    if (g_robot == nullptr)
+        return 0;
+    g_robot->table.opponentPos.x = x;
+    g_robot->table.opponentPos.y = y;
+    g_robot->table.opponentPos.a = a;
+    return 1;
+}
+
+extern "C" int sim_embed_set_robot_color(int color) {
+    if (color < static_cast<int>(TeamColor::None) ||
+        color > static_cast<int>(TeamColor::Yellow))
+        return 0;
+    if (g_robot == nullptr) {
+        sim_scenario_set_color(color);
+        return 1;
+    }
+
+    sim_scenario_set_color(color);
+    if (static_cast<int>(g_robot->colorTeam) == color)
+        return 1;
+
+    const int state = static_cast<int>(g_robot->state());
+    if (state == 3 /* Run */ || state == 4 /* Fin */)
+        return 0;
+    if (state == 0 /* Init */) {
+        g_robot->requestColor(static_cast<TeamColor>(color));
+        return 1;
+    }
+
+    /* Calibration/WaitStart/...: restart the setup so the robot calibrates on
+     * the selected side, like flipping the robot's team switch before a match. */
+    return sim_embed_create();
+}
+
+extern "C" int sim_embed_get_info(SimRobotInfo* out) {
+    if (out == nullptr || g_robot == nullptr)
+        return 0;
+    SimRobotInfo info{};
+    info.robot_x = g_robot->drive.position.x;
+    info.robot_y = g_robot->drive.position.y;
+    info.robot_a = g_robot->drive.position.a;
+    info.target_x = g_robot->drive.target.x;
+    info.target_y = g_robot->drive.target.y;
+    info.target_a = g_robot->drive.target.a;
+    info.vel_x = g_robot->drive.velocity.x;
+    info.vel_y = g_robot->drive.velocity.y;
+    info.vel_a = g_robot->drive.velocity.a;
+    info.opponent_x = g_robot->table.opponentPos.x;
+    info.opponent_y = g_robot->table.opponentPos.y;
+    info.opponent_a = g_robot->table.opponentPos.a;
+    info.elapsed_ms =
+        g_robot->table.startTime == 0 ? 0.0 : static_cast<double>(_millis() - g_robot->table.startTime);
+    info.state = static_cast<int>(g_robot->state());
+    info.color_team = static_cast<int>(g_robot->colorTeam);
+    info.mast_status = g_robot->mastStatus ? 1 : 0;
+    info.calibration_age = g_robot->calibrationAge;
+    info.mode = sim_god_mode();
+    info.tick = g_tick;
+    info.finished = g_finished ? 1 : 0;
+    *out = info;
+    return 1;
+}
+
+extern "C" int sim_embed_get_stones(SimStone* out, int capacity) {
+    if (g_robot == nullptr)
+        return 0;
+    const std::vector<StoneObject> stones = sim_stones_snapshot();
+    const int total = static_cast<int>(stones.size());
+    if (out != nullptr && capacity > 0) {
+        const int count = total < capacity ? total : capacity;
+        for (int i = 0; i < count; ++i) {
+            out[i].x = stones[i].pos.x;
+            out[i].y = stones[i].pos.y;
+            out[i].a = stones[i].pos.a;
+            out[i].heightLevel = stones[i].heightLevel;
+            out[i].vertical = stones[i].vertical ? 1 : 0;
+            out[i].carrying = stones[i].carrying ? 1 : 0;
+        }
+    }
+    return total;
+}
+
+extern "C" int sim_embed_get_path(SimPathPoint* out, int capacity, int* found,
+                                  double* length_mm) {
+    if (g_robot == nullptr) {
+        if (found != nullptr) *found = 0;
+        if (length_mm != nullptr) *length_mm = 0.0;
+        return 0;
+    }
+    ensure_path_snapshot();
+    if (found != nullptr) *found = g_path_found;
+    if (length_mm != nullptr) *length_mm = g_path_length;
+    if (out != nullptr && capacity > 0) {
+        const int count = g_path_count < capacity ? g_path_count : capacity;
+        for (int i = 0; i < count; ++i)
+            out[i] = g_path[i];
+    }
+    return g_path_count;
+}
+
+extern "C" int sim_embed_obstacle_count(void) {
+    if (g_robot == nullptr)
+        return 0;
+    ensure_path_snapshot();
+    return g_obstacle_count;
+}
+
+extern "C" int sim_embed_get_obstacle(int index, int* kind, SimVec2* corners,
+                                      int max_corners) {
+    if (g_robot == nullptr || index < 0)
+        return 0;
+    ensure_path_snapshot();
+    if (index >= g_obstacle_count)
+        return 0;
+    const EmbedObstacle& obstacle = g_obstacles[index];
+    if (kind != nullptr)
+        *kind = obstacle.kind;
+    if (corners != nullptr && max_corners > 0) {
+        const int count = obstacle.corner_count < max_corners ? obstacle.corner_count : max_corners;
+        for (int i = 0; i < count; ++i)
+            corners[i] = obstacle.corners[i];
+    }
+    return obstacle.corner_count;
+}
