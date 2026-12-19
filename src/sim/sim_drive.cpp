@@ -3,9 +3,9 @@
  *
  * The imported DriveControl computes a target each control tick and calls
  * set_target(). This backend integrates the simulated robot towards that target
- * with speed and acceleration limits (linear and angular inertia), following a
- * braking profile so it eases into the target instead of snapping to it, and
- * reports the resulting pose and velocity through get_motion(). No I2C, no
+ * with speed and acceleration limits (linear and angular inertia), braking
+ * harder than it accelerates so it settles on the target without overshooting,
+ * and reports the resulting pose and velocity through get_motion(). No I2C, no
  * OTOS.
  */
 #include "drive_interface.h"
@@ -21,10 +21,18 @@
 #define SIM_LINEAR_SPEED_MM_S 900.0
 #define SIM_ANGULAR_SPEED_DEG_S 150.0
 /* Maximum change of velocity per second: the robot's linear and angular
- * inertia. The braking profile uses these same limits, so the drive decelerates
- * smoothly into its target instead of overshooting. */
-#define SIM_LINEAR_ACCEL_MM_S2 1500.0
+ * inertia. Braking may use a stronger limit than acceleration. */
+#define SIM_LINEAR_ACCEL_MM_S2 3000.0
+#define SIM_LINEAR_BRAKE_MM_S2 8000.0
 #define SIM_ANGULAR_ACCEL_DEG_S2 500.0
+#define SIM_ANGULAR_BRAKE_DEG_S2 1000.0
+/* Approach gains and velocity damping: the desired velocity is a PD law on
+ * the pose error, so the drive slows down to rest on the target without
+ * oscillating around it. */
+#define SIM_LINEAR_APPROACH_GAIN 10.0
+#define SIM_LINEAR_DAMPING 0.25
+#define SIM_ANGULAR_APPROACH_GAIN 12.5
+#define SIM_ANGULAR_DAMPING 0.25
 /* Braking (or a disabled drive) stops the robot faster than normal coasting. */
 #define SIM_BRAKE_DECEL_FACTOR 4.0
 #define SIM_MAX_DT_S 0.10
@@ -123,9 +131,8 @@ packed_motion_t drive_interface::get_motion() {
         const bool active = g_drive.enabled && !g_drive.brake;
         const double accelFactor = active ? 1.0 : SIM_BRAKE_DECEL_FACTOR;
 
-        /* Velocity the drive should have right now. Linear and angular speeds
-         * follow a braking curve (v = sqrt(2 a d)) so the robot slows down as it
-         * approaches the target instead of overshooting it. */
+        /* Velocity the drive should have right now: speed is proportional to
+         * the error left, which brings the drive to rest on the target. */
         double desiredVx = 0.0;
         double desiredVy = 0.0;
         double desiredVa = 0.0;
@@ -137,23 +144,38 @@ packed_motion_t drive_interface::get_motion() {
             const double dy = g_drive.target.y - g_drive.position.y;
             distance = sqrt(dx * dx + dy * dy);
             if (distance > 0.05) {
-                const double speed = fmin(SIM_LINEAR_SPEED_MM_S,
-                                          sqrt(2.0 * SIM_LINEAR_ACCEL_MM_S2 * distance));
-                desiredVx = dx / distance * speed;
-                desiredVy = dy / distance * speed;
+                desiredVx = SIM_LINEAR_APPROACH_GAIN * dx -
+                            SIM_LINEAR_DAMPING * g_drive.velocity.x;
+                desiredVy = SIM_LINEAR_APPROACH_GAIN * dy -
+                            SIM_LINEAR_DAMPING * g_drive.velocity.y;
+                const double desiredSpeed = sqrt(desiredVx * desiredVx + desiredVy * desiredVy);
+                if (desiredSpeed > SIM_LINEAR_SPEED_MM_S) {
+                    const double scale = SIM_LINEAR_SPEED_MM_S / desiredSpeed;
+                    desiredVx *= scale;
+                    desiredVy *= scale;
+                }
             }
 
             angleError = sim_normalize_angle(g_drive.target.a - g_drive.position.a);
             if (fabs(angleError) > 0.05) {
-                const double angularSpeed = fmin(SIM_ANGULAR_SPEED_DEG_S,
-                                                 sqrt(2.0 * SIM_ANGULAR_ACCEL_DEG_S2 * fabs(angleError)));
-                desiredVa = angleError > 0.0 ? angularSpeed : -angularSpeed;
+                desiredVa = SIM_ANGULAR_APPROACH_GAIN * angleError -
+                            SIM_ANGULAR_DAMPING * g_drive.velocity.a;
+                desiredVa = sim_clamp(desiredVa, SIM_ANGULAR_SPEED_DEG_S);
             }
         }
 
         /* Ease the current velocity towards the desired one, bounded by the
-         * acceleration limits. */
-        const double maxLinearDelta = SIM_LINEAR_ACCEL_MM_S2 * accelFactor * dt;
+         * acceleration limits. Slowing down or reversing may brake harder than
+         * the normal acceleration limit. */
+        const double currentLinearSpeed =
+            sqrt(g_drive.velocity.x * g_drive.velocity.x +
+                 g_drive.velocity.y * g_drive.velocity.y);
+        const double desiredLinearSpeed = sqrt(desiredVx * desiredVx + desiredVy * desiredVy);
+        const bool linearBraking =
+            desiredLinearSpeed < currentLinearSpeed ||
+            desiredVx * g_drive.velocity.x + desiredVy * g_drive.velocity.y < 0.0;
+        const double maxLinearDelta =
+            (linearBraking ? SIM_LINEAR_BRAKE_MM_S2 : SIM_LINEAR_ACCEL_MM_S2) * accelFactor * dt;
         double dvx = desiredVx - g_drive.velocity.x;
         double dvy = desiredVy - g_drive.velocity.y;
         const double dvLength = sqrt(dvx * dvx + dvy * dvy);
@@ -164,7 +186,10 @@ packed_motion_t drive_interface::get_motion() {
         g_drive.velocity.x += dvx;
         g_drive.velocity.y += dvy;
 
-        const double maxAngularDelta = SIM_ANGULAR_ACCEL_DEG_S2 * accelFactor * dt;
+        const bool angularBraking =
+            fabs(desiredVa) < fabs(g_drive.velocity.a) || desiredVa * g_drive.velocity.a < 0.0;
+        const double maxAngularDelta =
+            (angularBraking ? SIM_ANGULAR_BRAKE_DEG_S2 : SIM_ANGULAR_ACCEL_DEG_S2) * accelFactor * dt;
         g_drive.velocity.a += sim_clamp(desiredVa - g_drive.velocity.a, maxAngularDelta);
 
         /* Integrate the velocity into the pose. */
@@ -173,13 +198,21 @@ packed_motion_t drive_interface::get_motion() {
         g_drive.position.a += g_drive.velocity.a * dt;
 
         if (active) {
-            if (distance <= 0.05 && fabs(g_drive.velocity.x) + fabs(g_drive.velocity.y) < 1.0) {
+            const double dxAfter = g_drive.target.x - g_drive.position.x;
+            const double dyAfter = g_drive.target.y - g_drive.position.y;
+            const double distanceAfter = sqrt(dxAfter * dxAfter + dyAfter * dyAfter);
+            const double speedAfter =
+                sqrt(g_drive.velocity.x * g_drive.velocity.x +
+                     g_drive.velocity.y * g_drive.velocity.y);
+            if (distanceAfter <= 1.0 && speedAfter < 50.0) {
                 g_drive.position.x = g_drive.target.x;
                 g_drive.position.y = g_drive.target.y;
                 g_drive.velocity.x = 0.0;
                 g_drive.velocity.y = 0.0;
             }
-            if (fabs(angleError) <= 0.05 && fabs(g_drive.velocity.a) < 1.0) {
+            const double angleErrorAfter =
+                sim_normalize_angle(g_drive.target.a - g_drive.position.a);
+            if (fabs(angleErrorAfter) <= 0.2 && fabs(g_drive.velocity.a) < 5.0) {
                 g_drive.position.a = g_drive.target.a;
                 g_drive.velocity.a = 0.0;
             }

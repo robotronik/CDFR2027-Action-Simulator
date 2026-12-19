@@ -61,9 +61,20 @@ lib)
     LIB_FILE="${LIB_BUILD_DIR}/bin/libsim_embed.so"
     echo "Built ${LIB_FILE}"
     if [ -d "${UNITY_PROJECT_DIR}/Assets" ]; then
-        mkdir -p "${UNITY_PROJECT_DIR}/Assets/Plugins/x86_64"
-        cp "${LIB_FILE}" "${UNITY_PROJECT_DIR}/Assets/Plugins/x86_64/libsim_embed.so"
-        echo "Copied libsim_embed.so to ${UNITY_PROJECT_DIR}/Assets/Plugins/x86_64"
+        PLUGIN_DIR="${UNITY_PROJECT_DIR}/Assets/Plugins/x86_64"
+        PLUGIN_DST="${PLUGIN_DIR}/libsim_embed.so"
+        mkdir -p "${PLUGIN_DIR}"
+        if [ -f "${PLUGIN_DST}" ] && cmp -s "${LIB_FILE}" "${PLUGIN_DST}"; then
+            echo "libsim_embed.so already up to date in ${PLUGIN_DIR}"
+        else
+            # Install with an atomic rename: overwriting a loaded shared
+            # library in place (e.g. while the Unity Editor is playing)
+            # corrupts its mapped code and crashes the editor.
+            PLUGIN_TMP="${PLUGIN_DIR}/.libsim_embed.so.tmp"
+            cp "${LIB_FILE}" "${PLUGIN_TMP}"
+            mv -f "${PLUGIN_TMP}" "${PLUGIN_DST}"
+            echo "Installed libsim_embed.so to ${PLUGIN_DIR}"
+        fi
     else
         echo "Unity project not found at ${UNITY_PROJECT_DIR}; set UNITY_PROJECT_DIR to copy the library"
     fi
