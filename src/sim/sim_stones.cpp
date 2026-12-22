@@ -71,8 +71,10 @@ void sim_stones_update_world(const Robot* robot) {
             if (!face->stones[k].carrying)
                 continue;
             StoneObject stone = face->stones[k];
-            stone.pos.x = rp.x + cx * rc - cy * rs;
-            stone.pos.y = rp.y + cx * rs + cy * rc;
+            const double lx = cx + face->stoneOffsets[k].x;
+            const double ly = cy + face->stoneOffsets[k].y;
+            stone.pos.x = rp.x + lx * rc - ly * rs;
+            stone.pos.y = rp.y + lx * rs + ly * rc;
             stone.pos.a = sim_normalize_angle(rp.a + g.a);
             stone.carrying = true;
             stones.push_back(SimStoneEntry{stone, SIM_STONE_KIND_CARRIED, i, k});
