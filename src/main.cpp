@@ -2,6 +2,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <exception>
 #include <memory>
 #include <thread>
@@ -16,10 +17,17 @@
 #endif
 #include "sim/scenario.h"
 #include "sim/sim_god.h"
+#include "sim/sim_utils.h"
 #include "utils/logger.hpp"
 #include "utils/utils.h"
 
 static volatile sig_atomic_t g_stopRequested = 0;
+
+static unsigned long real_millis() {
+    using namespace std::chrono;
+    return static_cast<unsigned long>(
+        duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+}
 
 static void sim_on_signal(int) {
     g_stopRequested = 1;
@@ -54,6 +62,8 @@ int main(int argc, char** argv) {
     signal(SIGTERM, sim_on_signal);
 
     LOG_GREEN_INFO("CDFR2027 Action Simulator (headless)");
+
+    sim_time_reset();
 
     Robot robot;
     robot.isTestMode = false;
@@ -110,13 +120,14 @@ int main(int argc, char** argv) {
 
     unsigned long tick = 0;
     while (!g_stopRequested) {
-        const unsigned long loopStart = _millis();
+        const unsigned long loopStart = real_millis();
 
         sim_god_apply(&robot);
         const int mode = sim_god_mode();
         if (mode == SIM_GOD_STOP)
             break;
         if (mode != SIM_GOD_PAUSE) {
+            sim_time_advance(LOOP_TIME_MS);
             sim_scenario_update(&robot);
             if (robot.step())
                 break;
@@ -132,7 +143,7 @@ int main(int argc, char** argv) {
         }
 
         ++tick;
-        while (!g_stopRequested && _millis() < loopStart + LOOP_TIME_MS)
+        while (!g_stopRequested && real_millis() < loopStart + LOOP_TIME_MS)
             usleep(500);
     }
 

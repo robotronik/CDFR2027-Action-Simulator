@@ -64,6 +64,7 @@ set_source_files_properties(
 # Simulator backends: plain C-style translation units implementing the robot's
 # hardware-facing C++ interfaces (Arduino, drive_interface, Lidar, Mat, Cam).
 add_library(robot_sim_backend STATIC
+    sim/sim_utils.cpp
     sim/sim_arduino.cpp
     sim/sim_drive.cpp
     sim/sim_lidar.cpp

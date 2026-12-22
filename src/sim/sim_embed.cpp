@@ -20,6 +20,8 @@
 #include "sim/scenario.h"
 #include "sim/sim_god.h"
 #include "sim/sim_stones.h"
+#include "sim/sim_utils.h"
+#include "utils/logger.hpp"
 #include "utils/json.hpp"
 #include "utils/utils.h"
 
@@ -120,6 +122,8 @@ extern "C" int sim_embed_create(void) {
     if (g_robot != nullptr)
         sim_embed_destroy();
 
+    sim_time_reset();
+
     g_robot = new Robot();
     g_robot->isTestMode = false;
     g_robot->isLidarEnabled = false;
@@ -162,10 +166,6 @@ extern "C" void sim_embed_destroy(void) {
     g_path_snapshot_tick = -1;
 }
 
-extern "C" int sim_embed_create_ok(void) {
-    return g_robot != nullptr ? 1 : 0;
-}
-
 extern "C" int sim_embed_step(void) {
     if (g_robot == nullptr)
         return 0;
@@ -176,6 +176,7 @@ extern "C" int sim_embed_step(void) {
 
     sim_god_apply(g_robot);
     if (sim_god_mode() != SIM_GOD_PAUSE) {
+        sim_time_advance(LOOP_TIME_MS);
         sim_scenario_update(g_robot);
         if (g_robot->step()) {
             g_finished = true;
@@ -209,33 +210,6 @@ extern "C" int sim_embed_stop(void) {
         return 0;
     sim_god_set_mode(SIM_GOD_STOP);
     g_stopped = true;
-    return 1;
-}
-
-extern "C" int sim_embed_reset(void) {
-    return sim_embed_create();
-}
-
-extern "C" int sim_embed_set_mode(int mode) {
-    if (g_robot == nullptr)
-        return 0;
-    sim_god_set_mode(mode);
-    if (mode == SIM_GOD_STOP)
-        g_stopped = true;
-    else if (mode == SIM_GOD_RUN)
-        g_stopped = false;
-    return 1;
-}
-
-extern "C" int sim_embed_get_mode(void) {
-    return sim_god_mode();
-}
-
-extern "C" int sim_embed_set_robot_pose(double x, double y, double a) {
-    if (g_robot == nullptr)
-        return 0;
-    const position_t pose = {.x = x, .y = y, .a = a};
-    g_robot->drive.setCoordinates(pose);
     return 1;
 }
 
@@ -274,6 +248,37 @@ extern "C" int sim_embed_set_robot_color(int color) {
     return sim_embed_create();
 }
 
+extern "C" int sim_embed_set_stone(int kind, int zone, int slot, double x, double y,
+                                   double a) {
+    if (g_robot == nullptr || slot < 0)
+        return 0;
+    StoneObject* stone = nullptr;
+    switch (kind) {
+    case SIM_STONE_KIND_LOOSE:
+        if (slot < static_cast<int>(g_robot->table.looseStones.size()))
+            stone = &g_robot->table.looseStones[slot];
+        break;
+    case SIM_STONE_KIND_WALL:
+        if (zone >= 0 && zone < WALL_ZONE_COUNT &&
+            slot < static_cast<int>(g_robot->table.wallZone[zone].stones.size()))
+            stone = &g_robot->table.wallZone[zone].stones[slot];
+        break;
+    case SIM_STONE_KIND_TOWER:
+        if (zone >= 0 && zone < TOWER_ZONE_COUNT &&
+            slot < static_cast<int>(g_robot->table.towerZone[zone].stones.size()))
+            stone = &g_robot->table.towerZone[zone].stones[slot];
+        break;
+    default:
+        return 0;
+    }
+    if (stone == nullptr)
+        return 0;
+    stone->pos.x = x;
+    stone->pos.y = y;
+    stone->pos.a = a;
+    return 1;
+}
+
 extern "C" int sim_embed_get_info(SimRobotInfo* out) {
     if (out == nullptr || g_robot == nullptr)
         return 0;
@@ -306,17 +311,21 @@ extern "C" int sim_embed_get_info(SimRobotInfo* out) {
 extern "C" int sim_embed_get_stones(SimStone* out, int capacity) {
     if (g_robot == nullptr)
         return 0;
-    const std::vector<StoneObject> stones = sim_stones_snapshot();
+    const std::vector<SimStoneEntry> stones = sim_stones_snapshot();
     const int total = static_cast<int>(stones.size());
     if (out != nullptr && capacity > 0) {
         const int count = total < capacity ? total : capacity;
         for (int i = 0; i < count; ++i) {
-            out[i].x = stones[i].pos.x;
-            out[i].y = stones[i].pos.y;
-            out[i].a = stones[i].pos.a;
-            out[i].heightLevel = stones[i].heightLevel;
-            out[i].vertical = stones[i].vertical ? 1 : 0;
-            out[i].carrying = stones[i].carrying ? 1 : 0;
+            const SimStoneEntry& entry = stones[i];
+            out[i].x = entry.stone.pos.x;
+            out[i].y = entry.stone.pos.y;
+            out[i].a = entry.stone.pos.a;
+            out[i].heightLevel = entry.stone.heightLevel;
+            out[i].vertical = entry.stone.vertical ? 1 : 0;
+            out[i].carrying = entry.stone.carrying ? 1 : 0;
+            out[i].kind = entry.kind;
+            out[i].zone = entry.zone;
+            out[i].slot = entry.slot;
         }
     }
     return total;
@@ -363,4 +372,10 @@ extern "C" int sim_embed_get_obstacle(int index, int* kind, SimVec2* corners,
             corners[i] = obstacle.corners[i];
     }
     return obstacle.corner_count;
+}
+
+extern "C" const char* sim_embed_get_log(void) {
+    static std::string log;
+    log = log_main_get_screen();
+    return log.c_str();
 }

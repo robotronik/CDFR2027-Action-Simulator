@@ -35,6 +35,9 @@ typedef struct SimStone {
     int heightLevel;
     int vertical;
     int carrying;
+    int kind;  /* 0 quarry, 1 loose, 2 wall, 3 tower, 4 carried */
+    int zone;  /* quarry/wall/tower index; gripper face for carried stones */
+    int slot;  /* index within the container or gripper face */
 } SimStone;
 
 typedef struct SimRobotInfo {
@@ -63,7 +66,6 @@ typedef struct SimRobotInfo {
 /* Lifecycle. sim_embed_create() returns 1 on success, 0 on failure. */
 SIM_EMBED_API int sim_embed_create(void);
 SIM_EMBED_API void sim_embed_destroy(void);
-SIM_EMBED_API int sim_embed_create_ok(void);
 
 /* Advance the match by one 50 Hz tick. Returns 1 while running (including
  * pause), 0 when stopped/finished or when no simulator exists. */
@@ -73,12 +75,13 @@ SIM_EMBED_API int sim_embed_step(void);
 SIM_EMBED_API int sim_embed_start(void);
 SIM_EMBED_API int sim_embed_pause(void);
 SIM_EMBED_API int sim_embed_stop(void);
-SIM_EMBED_API int sim_embed_reset(void);
-SIM_EMBED_API int sim_embed_set_mode(int mode);
-SIM_EMBED_API int sim_embed_get_mode(void);
-SIM_EMBED_API int sim_embed_set_robot_pose(double x, double y, double a);
 SIM_EMBED_API int sim_embed_set_opponent(double x, double y, double a);
 SIM_EMBED_API int sim_embed_set_robot_color(int color);
+/* Write a loose/table stone pose back into the robot's table state (the mat is
+ * disabled in the simulator). Only kinds 1 (loose), 2 (wall) and 3 (tower) are
+ * accepted. Coordinates match SimStone: millimetres and degrees. */
+SIM_EMBED_API int sim_embed_set_stone(int kind, int zone, int slot, double x, double y,
+                                      double a);
 
 /* Read API. Getters return the total count; buffers are filled up to capacity. */
 SIM_EMBED_API int sim_embed_get_info(SimRobotInfo* out);
@@ -88,6 +91,8 @@ SIM_EMBED_API int sim_embed_get_path(SimPathPoint* out, int capacity, int* found
 SIM_EMBED_API int sim_embed_obstacle_count(void);
 SIM_EMBED_API int sim_embed_get_obstacle(int index, int* kind, SimVec2* corners,
                                          int max_corners);
+/* Newline-separated robot program log; valid until the next call. */
+SIM_EMBED_API const char* sim_embed_get_log(void);
 
 #ifdef __cplusplus
 }

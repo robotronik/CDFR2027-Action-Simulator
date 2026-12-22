@@ -8,7 +8,7 @@
 #include "defs/constante.h"
 
 static std::mutex g_stonesMutex;
-static std::vector<StoneObject> g_stones;
+static std::vector<SimStoneEntry> g_stones;
 
 double sim_stone_z_mm(const StoneObject& stone) {
     /* Flat stones stack as 110 mm cubes starting with their centre at 55 mm.
@@ -29,19 +29,26 @@ void sim_stones_update_world(const Robot* robot) {
     if (robot == nullptr)
         return;
 
-    std::vector<StoneObject> stones;
+    std::vector<SimStoneEntry> stones;
 
-    for (int i = 0; i < QUARRY_ZONE_COUNT; ++i)
-        for (const StoneObject& stone : robot->table.quarry[i].stones)
-            stones.push_back(stone);
-    for (const StoneObject& stone : robot->table.looseStones)
-        stones.push_back(stone);
-    for (int i = 0; i < WALL_ZONE_COUNT; ++i)
-        for (const StoneObject& stone : robot->table.wallZone[i].stones)
-            stones.push_back(stone);
-    for (int i = 0; i < TOWER_ZONE_COUNT; ++i)
-        for (const StoneObject& stone : robot->table.towerZone[i].stones)
-            stones.push_back(stone);
+    for (int i = 0; i < QUARRY_ZONE_COUNT; ++i) {
+        const auto& zone = robot->table.quarry[i].stones;
+        for (int slot = 0; slot < static_cast<int>(zone.size()); ++slot)
+            stones.push_back(SimStoneEntry{zone[slot], SIM_STONE_KIND_QUARRY, i, slot});
+    }
+    for (int slot = 0; slot < static_cast<int>(robot->table.looseStones.size()); ++slot)
+        stones.push_back(SimStoneEntry{robot->table.looseStones[slot], SIM_STONE_KIND_LOOSE, -1,
+                                       slot});
+    for (int i = 0; i < WALL_ZONE_COUNT; ++i) {
+        const auto& zone = robot->table.wallZone[i].stones;
+        for (int slot = 0; slot < static_cast<int>(zone.size()); ++slot)
+            stones.push_back(SimStoneEntry{zone[slot], SIM_STONE_KIND_WALL, i, slot});
+    }
+    for (int i = 0; i < TOWER_ZONE_COUNT; ++i) {
+        const auto& zone = robot->table.towerZone[i].stones;
+        for (int slot = 0; slot < static_cast<int>(zone.size()); ++slot)
+            stones.push_back(SimStoneEntry{zone[slot], SIM_STONE_KIND_TOWER, i, slot});
+    }
 
     /* Carried stones live in the robot frame on an actuator face; resolve their
      * table pose from the robot pose and the gripper face offset. */
@@ -68,7 +75,7 @@ void sim_stones_update_world(const Robot* robot) {
             stone.pos.y = rp.y + cx * rs + cy * rc;
             stone.pos.a = sim_normalize_angle(rp.a + g.a);
             stone.carrying = true;
-            stones.push_back(stone);
+            stones.push_back(SimStoneEntry{stone, SIM_STONE_KIND_CARRIED, i, k});
         }
     }
 
@@ -76,7 +83,7 @@ void sim_stones_update_world(const Robot* robot) {
     g_stones.swap(stones);
 }
 
-std::vector<StoneObject> sim_stones_snapshot() {
+std::vector<SimStoneEntry> sim_stones_snapshot() {
     std::lock_guard<std::mutex> lock(g_stonesMutex);
     return g_stones;
 }

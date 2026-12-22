@@ -12,10 +12,10 @@
 
 #include <math.h>
 #include <string.h>
-#include <time.h>
 
 #include "i2c/drive_interface_init.hpp"
 #include "sim/sim_drive.h"
+#include "sim/sim_utils.h"
 #include "utils/logger.hpp"
 
 #define SIM_LINEAR_SPEED_MM_S 900.0
@@ -55,9 +55,7 @@ typedef struct {
 static sim_drive_state_t g_drive;
 
 static uint64_t sim_now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+    return static_cast<uint64_t>(sim_millis());
 }
 
 static double sim_normalize_angle(double angle) {
