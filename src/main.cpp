@@ -12,11 +12,7 @@
 #ifdef SIM_HAS_API
 #include "restAPI/restAPI.hpp"
 #endif
-#ifdef SIM_HAS_GOD
-#include "sim/sim_god_api.h"
-#endif
 #include "sim/scenario.h"
-#include "sim/sim_god.h"
 #include "sim/sim_utils.h"
 #include "utils/logger.hpp"
 #include "utils/utils.h"
@@ -48,12 +44,9 @@ static const char* sim_state_name(RobotState state) {
 
 int main(int argc, char** argv) {
     bool enableApi = true;
-    bool enableGod = true;
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--no-api") == 0)
             enableApi = false;
-        else if (strcmp(argv[i], "--no-god") == 0)
-            enableGod = false;
         else
             LOG_WARNING("SIM: ignoring unknown argument '", argv[i], "'");
     }
@@ -97,41 +90,17 @@ int main(int argc, char** argv) {
     (void)enableApi;
 #endif
 
-#ifdef SIM_HAS_GOD
-    std::thread godThread;
-    if (enableGod) {
-        LOG_GREEN_INFO("SIM: god mode on http://127.0.0.1:", SIM_GOD_PORT, "/god");
-        godThread = std::thread([&robot] {
-            try {
-                sim_god_api_start(&robot);
-            } catch (const std::exception& e) {
-                LOG_ERROR("SIM: god API stopped: ", e.what());
-            }
-        });
-    } else {
-        sim_god_request_start();
-    }
-#else
-    (void)enableGod;
-    sim_god_request_start();
-#endif
-
     sim_scenario_init(&robot);
+    sim_scenario_request_start();
 
     unsigned long tick = 0;
     while (!g_stopRequested) {
         const unsigned long loopStart = real_millis();
 
-        sim_god_apply(&robot);
-        const int mode = sim_god_mode();
-        if (mode == SIM_GOD_STOP)
+        sim_time_advance(LOOP_TIME_MS);
+        sim_scenario_update(&robot);
+        if (robot.step())
             break;
-        if (mode != SIM_GOD_PAUSE) {
-            sim_time_advance(LOOP_TIME_MS);
-            sim_scenario_update(&robot);
-            if (robot.step())
-                break;
-        }
 
         if (tick % 25 == 0) {
             LOG_INFO("SIM tick=", tick,
@@ -156,13 +125,6 @@ int main(int argc, char** argv) {
             apiThread.join();
     }
 #endif
-#ifdef SIM_HAS_GOD
-    if (godThread.joinable()) {
-        sim_god_api_stop();
-        godThread.join();
-    }
-#endif
-
     robot.shutdown();
     return 0;
 }

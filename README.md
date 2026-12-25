@@ -119,33 +119,6 @@ Notes:
   fetched with CMake `FetchContent` on the first configure, so the default
   build needs network access once).
 
-## God mode
-
-A separate loopback-only Crow server gives direct control over the simulated
-world: drag the opponent and loose stones on the same table map as `/display`,
-click a quarry to empty it and drag out a loose stone, change game-element
-counts, press Arduino sensors, and start/pause/stop the simulation.
-
-```bash
-./build.sh run
-# then open http://127.0.0.1:8081/god
-```
-
-| Page / endpoint | Content |
-|-----------------|---------|
-| `/god` | Table map (same rendering as `/display`) with draggable opponent and loose stones, clickable quarries, plus sensor, element and simulation controls |
-| `/god/global` | Same state JSON as `/get_global`, served same-origin for the god page |
-| `/god/state` | Sensors, quarries, loose stones and construction zones |
-| `/god/opponent`, `/god/loose`, `/god/quarry`, `/god/wall`, `/god/tower`, `/god/sensor` | POST updates |
-| `/god/start`, `/god/pause`, `/god/stop` | POST simulation control: release the start latch and resume, freeze the match loop, or stop the simulator |
-
-Notes:
-
-- Port `8081` on `127.0.0.1` only; change it with `-DSIM_GOD_PORT=9000`.
-- Writes are queued by `sim_god.cpp` and applied at the top of the match loop,
-  so the god API thread never mutates robot state directly.
-- Skip it with `--no-god`, or leave it out with `-DSIM_GOD=OFF`.
-
 ## Embedded native plugin (Unity)
 
 `./build.sh lib` configures a REST-free build (`-DSIM_API=OFF`) and builds only
@@ -180,7 +153,7 @@ sim_embed_destroy();
 ```
 
 The API uses millimetres/degrees like the rest of the program. `sim_embed_step()`
-does one simulator tick (god queue, scenario, `Robot::step()`, stone snapshot);
+does one simulator tick (scenario, `Robot::step()`, stone snapshot);
 nothing runs on a background thread. `sim_embed_start()` after a stop creates a
 fresh match. `sim_embed_set_robot_color(1|2)` selects Blue/Yellow before the
 match (restarting calibration when toggled after calibration; ignored in Run).
@@ -194,13 +167,11 @@ the imported `Robot` state machine; it never drives the robot itself:
 
 1. asks for the blue team colour,
 2. simulates a start-button press so calibration runs,
-3. waits in `WaitStart` until the god-mode **Start** button is pressed,
+3. waits in `WaitStart` until the host requests the start (`sim_embed_start()`,
+   or automatically in the standalone executable),
 4. releases the start latch to begin the match,
 5. lets the robot's normal action strategy (`ExampleStrategy`) play until the
    end of the match, then re-inserts the start latch so the program exits.
-
-Without a god server (`--no-god` or `-DSIM_GOD=OFF`) the Start request is
-issued automatically, so the headless match still runs to completion.
 
 The simulated camera reports the simulated drive's ground-truth pose, so
 calibration and navigation run unmodified. The main loop runs every
@@ -222,9 +193,6 @@ src/sim/sim_lidar.cpp       disabled lidar
 src/sim/sim_mat.cpp         disabled mat client
 src/sim/sim_cam.cpp         simulated ground-truth camera
 src/sim/sim_debug_sound.cpp logged sound stubs
-src/sim/sim_god.cpp         god-mode command queue applied on the main loop
-src/sim/sim_god_api.cpp     loopback god-mode HTTP server
-src/sim/god.html            god-mode table map and controls
 src/sim/sim_embed.h/.cpp    C API for the embedded Unity plugin
 src/sim/sim_logger.cpp      console-only logger for simulator builds
 src/sim/scenario.cpp        headless match driver
@@ -251,7 +219,7 @@ linear/angular inertia (acceleration and braking limits) up to 900 mm/s and
 ## Limitations / next steps
 
 - Lidar and mat are not simulated yet; the table starts with full quarries and
-  empty construction zones, and only the imported actions and god mode change it.
+  empty construction zones, and only the imported actions change it.
 - The opponent starts detected in its starting zone (mirrored according to the
-  robot's team) instead of reported unknown; god/embed writes can move it.
+  robot's team) instead of reported unknown; embedded host writes can move it.
 - The camera is a perfect ground-truth sensor: no image, no ArUco detection.

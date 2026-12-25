@@ -1,8 +1,8 @@
 /*
- * Headless match driven by the god interface:
+ * Headless match driver:
  *   1. request the blue team colour,
  *   2. press the start button (simulated input) to reach calibration,
- *   3. wait in WaitStart for the god-mode Start button,
+ *   3. wait in WaitStart for the host to request the start,
  *   4. release the start latch so the match can begin,
  *   5. run the normal action strategy until the match ends.
  */
@@ -11,7 +11,6 @@
 #include "Robot.hpp"
 #include "defs/constante.h"
 #include "sim/sim_arduino.h"
-#include "sim/sim_god.h"
 #include "utils/logger.hpp"
 #include "utils/utils.h"
 
@@ -27,6 +26,7 @@ static enum sim_scenario_phase g_phase = SIM_PHASE_BOOT;
 static unsigned long g_phaseStart = 0;
 static int g_phaseTicks = 0;
 static bool g_scenarioDone = false;
+static bool g_startRequest = false;
 static TeamColor g_teamColor = TeamColor::Blue;
 
 /* Opponent starts opposite the robot: mirror of the blue START_POSITION. */
@@ -41,7 +41,7 @@ static void ensure_opponent_detected(Robot* robot) {
         return;
     /* The program resets opponentPos to OPPONENT_POS_UNKNOWN (x = 3000) on
      * calibration. Since the lidar is not simulated, keep the opponent visible
-     * in its starting zone by default. Explicit god/embed writes (x < 2000) are
+     * in its starting zone by default. Explicit host writes (x < 2000) are
      * left untouched. */
     if (robot->table.opponentPos.x >= 2000.0) {
         robot->table.opponentPos = opponent_start_position();
@@ -65,6 +65,11 @@ void sim_scenario_init(Robot* robot) {
     g_phaseStart = _millis();
     g_phaseTicks = 0;
     g_scenarioDone = false;
+    g_startRequest = false;
+}
+
+void sim_scenario_request_start(void) {
+    g_startRequest = true;
 }
 
 void sim_scenario_update(Robot* robot) {
@@ -110,9 +115,10 @@ void sim_scenario_update(Robot* robot) {
         break;
 
     case SIM_PHASE_WAIT_INTERFACE:
-        /* Calibration ran with the start latch inserted. The god-mode Start
-         * button releases it, which is what starts the match. */
-        if (sim_god_take_start_request()) {
+        /* Calibration ran with the start latch inserted. The host request
+         * releases it, which is what starts the match. */
+        if (g_startRequest) {
+            g_startRequest = false;
             sim_arduino_set_sensor(LATCH_SENSOR_NUM, false);
             LOG_GREEN_INFO("SIM: start latch released, running the strategy");
             g_phase = SIM_PHASE_RUN;

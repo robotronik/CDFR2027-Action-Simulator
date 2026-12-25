@@ -58,7 +58,7 @@ typedef struct SimRobotInfo {
     int color_team; /* 0 None, 1 Blue, 2 Yellow */
     int mast_status;
     int calibration_age;
-    int mode; /* sim_god_mode: 0 Run, 1 Pause, 2 Stop */
+    int mode; /* 0 Run, 1 Pause, 2 Stop */
     int tick;
     int finished;
 } SimRobotInfo;

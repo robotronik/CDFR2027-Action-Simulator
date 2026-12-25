@@ -3,8 +3,8 @@
  *
  * The host calls sim_embed_step() once per 50 Hz fixed update on its main
  * thread, so no background thread or locking is needed inside the library.
- * Everything uses the simulator's global backend state (drive, stones, god
- * mode, scenario) which matches the standalone executable.
+ * Everything uses the simulator's global backend state (drive, stones,
+ * scenario) which matches the standalone executable.
  */
 #include "sim/sim_embed.h"
 
@@ -18,7 +18,6 @@
 #include "defs/constante.h"
 #include "navigation/pathfind.hpp"
 #include "sim/scenario.h"
-#include "sim/sim_god.h"
 #include "sim/sim_stones.h"
 #include "sim/sim_utils.h"
 #include "utils/logger.hpp"
@@ -39,10 +38,17 @@ struct EmbedObstacle {
     SimVec2 corners[kMaxCorners];
 };
 
+enum EmbedMode {
+    EMBED_RUN = 0,
+    EMBED_PAUSE = 1,
+    EMBED_STOP = 2,
+};
+
 Robot* g_robot = nullptr;
 int g_tick = 0;
 bool g_finished = false;
 bool g_stopped = false;
+int g_mode = EMBED_RUN;
 
 SimPathPoint g_path[kMaxPathPoints];
 int g_path_count = 0;
@@ -138,13 +144,13 @@ extern "C" int sim_embed_create(void) {
     }
     g_robot->colorTeam = static_cast<TeamColor>(sim_scenario_get_color());
 
-    sim_god_reset();
     sim_scenario_init(g_robot);
     sim_stones_update_world(g_robot);
 
     g_tick = 0;
     g_finished = false;
     g_stopped = false;
+    g_mode = EMBED_RUN;
     g_path_snapshot_tick = -1;
     ensure_path_snapshot();
     return 1;
@@ -159,6 +165,7 @@ extern "C" void sim_embed_destroy(void) {
     g_tick = 0;
     g_finished = false;
     g_stopped = true;
+    g_mode = EMBED_STOP;
     g_path_count = 0;
     g_path_found = 0;
     g_path_length = 0.0;
@@ -169,13 +176,12 @@ extern "C" void sim_embed_destroy(void) {
 extern "C" int sim_embed_step(void) {
     if (g_robot == nullptr)
         return 0;
-    if (g_stopped || sim_god_mode() == SIM_GOD_STOP) {
+    if (g_stopped || g_mode == EMBED_STOP) {
         g_stopped = true;
         return 0;
     }
 
-    sim_god_apply(g_robot);
-    if (sim_god_mode() != SIM_GOD_PAUSE) {
+    if (g_mode != EMBED_PAUSE) {
         sim_time_advance(LOOP_TIME_MS);
         sim_scenario_update(g_robot);
         if (g_robot->step()) {
@@ -193,22 +199,22 @@ extern "C" int sim_embed_start(void) {
         if (!sim_embed_create())
             return 0;
     }
-    sim_god_set_mode(SIM_GOD_RUN);
-    sim_god_request_start();
+    g_mode = EMBED_RUN;
+    sim_scenario_request_start();
     return 1;
 }
 
 extern "C" int sim_embed_pause(void) {
     if (g_robot == nullptr || g_stopped)
         return 0;
-    sim_god_set_mode(SIM_GOD_PAUSE);
+    g_mode = EMBED_PAUSE;
     return 1;
 }
 
 extern "C" int sim_embed_stop(void) {
     if (g_robot == nullptr)
         return 0;
-    sim_god_set_mode(SIM_GOD_STOP);
+    g_mode = EMBED_STOP;
     g_stopped = true;
     return 1;
 }
@@ -301,7 +307,7 @@ extern "C" int sim_embed_get_info(SimRobotInfo* out) {
     info.color_team = static_cast<int>(g_robot->colorTeam);
     info.mast_status = g_robot->mastStatus ? 1 : 0;
     info.calibration_age = g_robot->calibrationAge;
-    info.mode = sim_god_mode();
+    info.mode = g_mode;
     info.tick = g_tick;
     info.finished = g_finished ? 1 : 0;
     *out = info;

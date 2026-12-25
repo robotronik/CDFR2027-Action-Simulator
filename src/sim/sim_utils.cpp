@@ -4,6 +4,7 @@
 
 #include <atomic>
 
+#include "utils/logger.hpp"
 #include "utils/utils.h"
 
 namespace {
@@ -28,4 +29,15 @@ extern "C" unsigned long sim_millis(void) {
 
 unsigned long _millis() {
     return sim_millis();
+}
+
+void setProgramPriority(int val)
+{
+    struct sched_param param;
+    param.sched_priority = val;
+
+    if (sched_setscheduler(0, SCHED_FIFO, &param) == -1) {
+        LOG_ERROR("Could not set program priority, are you running in SUDO?");
+    }
+    LOG_INFO("Successfully set program priority to ", val);
 }
