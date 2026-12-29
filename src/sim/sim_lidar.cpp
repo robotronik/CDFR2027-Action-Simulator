@@ -36,8 +36,7 @@ bool LidarDriver::startScan() {
 void LidarDriver::stop() {
 }
 
-bool LidarDriver::readScan(lidarScan_t& scan, int timeoutMs) {
-    (void)timeoutMs;
+bool LidarDriver::readScan(lidarScan_t& scan) {
     scan.count = 0;
     return false;
 }
