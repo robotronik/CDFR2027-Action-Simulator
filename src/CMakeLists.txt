@@ -48,6 +48,7 @@ add_library(robot_logic STATIC
     "${ROBOT_MODULES}/pathfind/src/headingDp.cpp"
 
     "${ROBOT_MODULES}/defs/src/structs.cpp"
+    "${ROBOT_MODULES}/core/src/Lidar.cpp"
     "${ROBOT_MODULES}/lidar/src/lidarAnalize.cpp"
     "${ROBOT_MODULES}/mat/src/matTypes.cpp"
 )

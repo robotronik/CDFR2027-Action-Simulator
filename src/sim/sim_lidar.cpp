@@ -1,41 +1,43 @@
 /*
- * Simulated lidar: exposes the same class as the real driver, but never opens a
- * serial port and never produces a scan. Robot::isLidarEnabled stays false, so
- * the logic does not poll it.
+ * Simulated lidar driver: hardware-free backend plugged behind the real Lidar
+ * class. The robot keeps isLidarEnabled = false by default; if it is enabled,
+ * this driver opens successfully but produces no scans (a synthetic scan from
+ * the scenario can be added here later).
  */
-#include "lidar/Lidar.hpp"
+#include "lidar/LidarDriver.hpp"
+
+#include <memory>
 
 #include "utils/logger.hpp"
 
-Lidar::Lidar(Arduino& arduino)
-    : arduino(arduino) {
+struct LidarDriver::Impl {};
+
+LidarDriver::LidarDriver()
+    : impl(std::make_unique<Impl>()) {
 }
 
-Lidar::~Lidar() = default;
+LidarDriver::~LidarDriver() = default;
 
-bool Lidar::setup(const char* serialPort, int baudrate) {
-    (void)serialPort;
-    (void)baudrate;
-    LOG_WARNING("SIM: lidar is disabled");
+bool LidarDriver::open() {
+    LOG_INFO("SIM: lidar is disabled");
+    return true;
+}
+
+void LidarDriver::close() {
+}
+
+void LidarDriver::logInfo() {
+}
+
+bool LidarDriver::startScan() {
+    return true;
+}
+
+void LidarDriver::stop() {
+}
+
+bool LidarDriver::readScan(lidarScan_t& scan, int timeoutMs) {
+    (void)timeoutMs;
+    scan.count = 0;
     return false;
-}
-
-bool Lidar::getData() {
-    count = 0;
-    return false;
-}
-
-void Lidar::startSpin() {
-    isSpinning = true;
-}
-
-void Lidar::stopSpin() {
-    isSpinning = false;
-}
-
-void Lidar::Stop() {
-    isSpinning = false;
-}
-
-void Lidar::Delete() {
 }
