@@ -37,7 +37,7 @@ CDFR2027-Action-Simulator/src/sim                      ▼
         Lidar          → sim_lidar.cpp     (disabled)
         Mat            → sim_mat.cpp       (disabled)
         Cam            → sim_cam.cpp       (ground-truth localisation)
-        debug sounds   → sim_debug_sound.cpp (logged)
+        debug sounds   → sim_debug_sound.cpp (logged + queued for the host)
 ```
 
 The imported sources are compiled directly from the other checkout; nothing is
@@ -149,6 +149,11 @@ int kind;
 SimVec2 corners[16];
 sim_embed_get_obstacle(0, &kind, corners, 16);
 sim_embed_set_opponent(x, y, a);
+
+char sound[128];
+while (sim_embed_pop_sound(sound, sizeof(sound))) {
+    /* play the matching clip, e.g. "start.wav", "end.wav", "shutdown.wav" */
+}
 sim_embed_destroy();
 ```
 
@@ -157,6 +162,10 @@ does one simulator tick (scenario, `Robot::step()`, stone snapshot);
 nothing runs on a background thread. `sim_embed_start()` after a stop creates a
 fresh match. `sim_embed_set_robot_color(1|2)` selects Blue/Yellow before the
 match (restarting calibration when toggled after calibration; ignored in Run).
+The robot's `debugSound::play()` calls are queued instead of spawning SoX;
+`sim_embed_pop_sound()` drains them so the host can play the same clips (the
+Unity plugin maps them to `Assets/Resources/DebugSounds` and plays `start.wav`
+at boot, `end.wav` at the end of the match and `shutdown.wav` on finish/stop).
 The robot program's logger file output is replaced by `sim/sim_logger.cpp` so
 an embedded host never writes next to its executable.
 
@@ -192,7 +201,7 @@ src/sim/sim_drive.cpp       simulated drive kinematics
 src/sim/sim_lidar.cpp       disabled lidar
 src/sim/sim_mat.cpp         disabled mat client
 src/sim/sim_cam.cpp         simulated ground-truth camera
-src/sim/sim_debug_sound.cpp logged sound stubs
+src/sim/sim_debug_sound.cpp queued debug sound events (also logged)
 src/sim/sim_embed.h/.cpp    C API for the embedded Unity plugin
 src/sim/sim_logger.cpp      console-only logger for simulator builds
 src/sim/scenario.cpp        headless match driver

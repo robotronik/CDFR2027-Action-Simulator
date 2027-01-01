@@ -94,6 +94,12 @@ SIM_EMBED_API int sim_embed_get_obstacle(int index, int* kind, SimVec2* corners,
 /* Newline-separated robot program log; valid until the next call. */
 SIM_EMBED_API const char* sim_embed_get_log(void);
 
+/* Debug sound events from the robot program (its debugSound::play() calls, e.g.
+ * "start.wav", "end.wav", "shutdown.wav"). Copies and removes the oldest pending
+ * name into out and returns 1; returns 0 when the queue is empty or out is too
+ * small. The host should drain the queue every frame and play matching clips. */
+SIM_EMBED_API int sim_embed_pop_sound(char* out, int capacity);
+
 #ifdef __cplusplus
 }
 #endif

@@ -18,8 +18,10 @@
 #include "defs/constante.h"
 #include "navigation/pathfind.hpp"
 #include "sim/scenario.h"
+#include "sim/sim_debug_sound.h"
 #include "sim/sim_stones.h"
 #include "sim/sim_utils.h"
+#include "utils/debugSound.hpp"
 #include "utils/logger.hpp"
 #include "utils/json.hpp"
 #include "utils/utils.h"
@@ -48,6 +50,7 @@ Robot* g_robot = nullptr;
 int g_tick = 0;
 bool g_finished = false;
 bool g_stopped = false;
+bool g_shutdown_announced = false;
 int g_mode = EMBED_RUN;
 
 SimPathPoint g_path[kMaxPathPoints];
@@ -129,6 +132,8 @@ extern "C" int sim_embed_create(void) {
         sim_embed_destroy();
 
     sim_time_reset();
+    sim_debug_sound_clear();
+    g_shutdown_announced = false;
 
     g_robot = new Robot();
     g_robot->isTestMode = false;
@@ -165,7 +170,9 @@ extern "C" void sim_embed_destroy(void) {
     g_tick = 0;
     g_finished = false;
     g_stopped = true;
+    g_shutdown_announced = false;
     g_mode = EMBED_STOP;
+    sim_debug_sound_clear();
     g_path_count = 0;
     g_path_found = 0;
     g_path_length = 0.0;
@@ -187,6 +194,12 @@ extern "C" int sim_embed_step(void) {
         if (g_robot->step()) {
             g_finished = true;
             g_stopped = true;
+            /* The standalone program calls Robot::shutdown() after its loop
+             * breaks; mirror its shutdown sound without its 1 s sleep. */
+            if (!g_shutdown_announced) {
+                debugSound::play("shutdown.wav");
+                g_shutdown_announced = true;
+            }
         }
     }
     sim_stones_update_world(g_robot);
@@ -214,6 +227,10 @@ extern "C" int sim_embed_pause(void) {
 extern "C" int sim_embed_stop(void) {
     if (g_robot == nullptr)
         return 0;
+    if (!g_stopped && !g_shutdown_announced) {
+        debugSound::play("shutdown.wav");
+        g_shutdown_announced = true;
+    }
     g_mode = EMBED_STOP;
     g_stopped = true;
     return 1;
@@ -384,4 +401,8 @@ extern "C" const char* sim_embed_get_log(void) {
     static std::string log;
     log = log_main_get_screen();
     return log.c_str();
+}
+
+extern "C" int sim_embed_pop_sound(char* out, int capacity) {
+    return sim_debug_sound_pop(out, capacity);
 }
